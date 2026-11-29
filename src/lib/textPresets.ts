@@ -1,0 +1,166 @@
+import type { CSSProperties } from 'react'
+import type { TextProps } from '../types'
+
+export interface TextPreset {
+  label: string
+  sample: string
+  props: Partial<TextProps>
+  style?: CSSProperties
+}
+
+export const TEXT_PRESETS: TextPreset[] = [
+  {
+    label: 'Başlık',
+    sample: 'Başlık',
+    props: {
+      content: 'BÜYÜK BAŞLIK',
+      fontSize: 120,
+      bold: true,
+      shadow: true,
+      animation: 'fade',
+      animationOut: 'fade',
+      align: 'center',
+      letterSpacing: 1,
+    },
+  },
+  {
+    label: 'Alt Başlık',
+    sample: 'Alt başlık',
+    props: {
+      content: 'Alt başlık metni',
+      fontSize: 68,
+      bold: false,
+      shadow: true,
+      animation: 'slideUp',
+      animationOut: 'fade',
+      align: 'center',
+    },
+  },
+  {
+    label: 'Vurgu',
+    sample: 'VURGU',
+    props: {
+      content: 'VURGU',
+      fontSize: 92,
+      bold: true,
+      color: '#ffffff',
+      bgColor: '#7c5cff',
+      bgOpacity: 0.9,
+      bgRadius: 22,
+      shadow: false,
+      animation: 'pop',
+      animationOut: 'fade',
+      align: 'center',
+    },
+  },
+  {
+    label: 'Alt Yazı',
+    sample: 'Alt yazı',
+    props: {
+      content: 'Alt yazı metni',
+      fontSize: 46,
+      bold: false,
+      shadow: true,
+      animation: 'typewriter',
+      animationOut: 'fade',
+      align: 'center',
+    },
+  },
+  {
+    label: 'Alt Bant',
+    sample: 'ALT BANT',
+    props: {
+      content: 'ALT BANT',
+      fontSize: 54,
+      bold: true,
+      color: '#0b0d12',
+      bgColor: '#22d3ee',
+      bgOpacity: 1,
+      bgRadius: 8,
+      shadow: false,
+      animation: 'slideLeft',
+      animationOut: 'slideLeft',
+      align: 'left',
+      letterSpacing: 2,
+    },
+  },
+  {
+    label: 'Alıntı',
+    sample: '“Alıntı”',
+    props: {
+      content: '“Hayal gücü, bilgiden daha önemlidir.”',
+      fontSize: 58,
+      bold: false,
+      italic: true,
+      color: '#f8fafc',
+      shadow: true,
+      animation: 'blur',
+      animationOut: 'fade',
+      align: 'center',
+      lineHeight: 1.3,
+    },
+  },
+  {
+    label: 'Neon',
+    sample: 'NEON',
+    props: {
+      content: 'NEON',
+      fontSize: 110,
+      bold: true,
+      color: '#22d3ee',
+      shadow: true,
+      shadowColor: '#22d3ee',
+      shadowBlur: 38,
+      animation: 'neon',
+      animationOut: 'fade',
+      align: 'center',
+      letterSpacing: 8,
+    },
+  },
+  {
+    label: 'Gradyan',
+    sample: 'Gradyan',
+    props: {
+      content: 'GRADYAN',
+      fontSize: 104,
+      bold: true,
+      color: '#fbbf24',
+      gradient: true,
+      gradientColor: '#ec4899',
+      shadow: false,
+      animation: 'pop',
+      animationOut: 'fade',
+      align: 'center',
+    },
+  },
+  {
+    label: 'Sosyal',
+    sample: '@kurgu',
+    props: {
+      content: '@kullanici',
+      fontSize: 52,
+      bold: true,
+      color: '#ffffff',
+      bgColor: '#0b0d12',
+      bgOpacity: 0.7,
+      bgRadius: 26,
+      shadow: false,
+      animation: 'slideUp',
+      animationOut: 'fade',
+      align: 'center',
+    },
+  },
+  {
+    label: 'Kayan Yazı',
+    sample: 'kayan',
+    props: {
+      content: 'Kayan yazı',
+      fontSize: 72,
+      bold: true,
+      animation: 'wave',
+      animationOut: 'fade',
+      align: 'center',
+      letterSpacing: 3,
+    },
+  },
+]

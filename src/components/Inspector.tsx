@@ -1,0 +1,1079 @@
+import {
+  Crop,
+  FlipHorizontal2,
+  FlipVertical2,
+  Plus,
+  RotateCcw,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  VolumeX,
+} from 'lucide-react'
+import { useEditor } from '../store'
+import { projectDuration, type Clip, type TextAnimation, type TransitionKind } from '../types'
+import { formatTime } from '../lib/time'
+import { EFFECT_MAP, getFilter } from '../lib/effects'
+import { useLibrary } from '../lib/library'
+import { fontOptions } from '../lib/fonts'
+import { Button, ColorField, IconButton, NumberField, Section, Segmented, Slider, Toggle } from './ui'
+
+const TRANSITION_OPTIONS: Array<{ value: TransitionKind; label: string }> = [
+  { value: 'none', label: 'Yok' },
+  { value: 'fade', label: 'Karartma' },
+  { value: 'slideLeft', label: 'Soldan kay' },
+  { value: 'slideRight', label: 'Sağdan kay' },
+  { value: 'slideUp', label: 'Aşağıdan kay' },
+  { value: 'slideDown', label: 'Yukarıdan kay' },
+  { value: 'wipeLeft', label: 'Soldan aç' },
+  { value: 'wipeRight', label: 'Sağdan aç' },
+  { value: 'wipeUp', label: 'Yukarı aç' },
+  { value: 'wipeDown', label: 'Aşağı aç' },
+  { value: 'zoomIn', label: 'Zoom in' },
+  { value: 'zoomOut', label: 'Zoom out' },
+  { value: 'blur', label: 'Bulanık' },
+  { value: 'circle', label: 'Daire' },
+  { value: 'spin', label: 'Dönüş' },
+]
+
+const TEXT_ANIMATIONS: Array<{ value: TextAnimation; label: string }> = [
+  { value: 'none', label: 'Yok' },
+  { value: 'fade', label: 'Belirme' },
+  { value: 'slideUp', label: 'Yukarı kay' },
+  { value: 'slideDown', label: 'Aşağı kay' },
+  { value: 'slideLeft', label: 'Soldan kay' },
+  { value: 'slideRight', label: 'Sağdan kay' },
+  { value: 'pop', label: 'Pop' },
+  { value: 'typewriter', label: 'Daktilo' },
+  { value: 'blur', label: 'Bulanık' },
+  { value: 'bounce', label: 'Zıpla' },
+  { value: 'wave', label: 'Dalga' },
+  { value: 'neon', label: 'Neon' },
+]
+
+const BLEND_MODES: Array<{ value: Clip['blendMode']; label: string }> = [
+  { value: 'normal', label: 'Normal' },
+  { value: 'multiply', label: 'Çarpma' },
+  { value: 'screen', label: 'Ekran' },
+  { value: 'overlay', label: 'Kaplama' },
+  { value: 'darken', label: 'Koyulaştır' },
+  { value: 'lighten', label: 'Aydınlat' },
+  { value: 'soft-light', label: 'Yumuşak ışık' },
+  { value: 'hard-light', label: 'Sert ışık' },
+  { value: 'color-dodge', label: 'Renk soldur' },
+  { value: 'color-burn', label: 'Renk yak' },
+  { value: 'difference', label: 'Fark' },
+  { value: 'exclusion', label: 'Dışlama' },
+  { value: 'hue', label: 'Renk tonu' },
+  { value: 'saturation', label: 'Doygunluk' },
+  { value: 'color', label: 'Renk' },
+  { value: 'luminosity', label: 'Parlaklık' },
+]
+
+function ClipInspector({ clip }: { clip: Clip }) {
+  const assets = useEditor((s) => s.assets)
+  const project = useEditor((s) => s.project)
+  const updateClip = useEditor((s) => s.updateClip)
+  const updateText = useEditor((s) => s.updateText)
+  const updateAdjust = useEditor((s) => s.updateAdjust)
+  const updateCrop = useEditor((s) => s.updateCrop)
+  const updateChroma = useEditor((s) => s.updateChroma)
+  const updateEffect = useEditor((s) => s.updateEffect)
+  const setSpeed = useEditor((s) => s.setSpeed)
+  const fonts = useLibrary((s) => s.fonts)
+  const asset = clip.assetId ? assets.find((a) => a.id === clip.assetId) : undefined
+  const text = clip.text
+  const isVisual = clip.type === 'video' || clip.type === 'image' || clip.type === 'text'
+  const hasAudio = clip.type === 'video' || clip.type === 'audio'
+  const filter = getFilter(clip.filterId)
+
+  const maxDuration =
+    asset && (clip.type === 'video' || clip.type === 'audio')
+      ? Math.max(0.1, (asset.duration - clip.inPoint) / clip.speed)
+      : 3600
+
+  return (
+    <div className="inspector-body">
+      <div className="inspector-title">
+        <div>
+          <h3>{clip.name}</h3>
+          <span>
+            {clip.type === 'video' ? 'Video' : clip.type === 'image' ? 'Görsel' : clip.type === 'audio' ? 'Ses' : 'Yazı'} ·{' '}
+            {formatTime(clip.duration)}
+          </span>
+        </div>
+        <IconButton label="Klibi sil" danger onClick={() => useEditor.getState().deleteSelected()}>
+          <Trash2 size={15} />
+        </IconButton>
+      </div>
+
+      <Section title="Zamanlama">
+        <div className="field-row">
+          <NumberField
+            label="Başlangıç"
+            value={clip.start}
+            min={0}
+            step={0.1}
+            suffix="sn"
+            onChange={(v) => updateClip(clip.id, { start: Math.max(0, v) })}
+          />
+          <NumberField
+            label="Süre"
+            value={clip.duration}
+            min={0.1}
+            max={maxDuration}
+            step={0.1}
+            suffix="sn"
+            onChange={(v) => updateClip(clip.id, { duration: Math.max(0.1, Math.min(maxDuration, v)) })}
+          />
+        </div>
+
+        {clip.type === 'video' || clip.type === 'audio' ? (
+          <>
+            <Slider
+              label="Hız"
+              value={clip.speed}
+              min={0.1}
+              max={4}
+              step={0.05}
+              onChange={(v) => setSpeed(clip.id, v)}
+              format={(v) => `${v.toFixed(2)}x`}
+            />
+            <div className="speed-chips">
+              {[0.25, 0.5, 1, 1.5, 2, 4].map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  className={Math.abs(clip.speed - s) < 0.01 ? 'active' : ''}
+                  onClick={() => setSpeed(clip.id, s)}
+                >
+                  {s}x
+                </button>
+              ))}
+            </div>
+          </>
+        ) : null}
+      </Section>
+
+      {isVisual ? (
+        <Section title="Dönüşüm">
+          <Slider
+            label="Yatay konum"
+            value={clip.x}
+            min={-1}
+            max={1}
+            step={0.005}
+            onChange={(v) => updateClip(clip.id, { x: v })}
+            format={(v) => `${Math.round(v * 100)}%`}
+          />
+          <Slider
+            label="Dikey konum"
+            value={clip.y}
+            min={-1}
+            max={1}
+            step={0.005}
+            onChange={(v) => updateClip(clip.id, { y: v })}
+            format={(v) => `${Math.round(v * 100)}%`}
+          />
+          <Slider
+            label="Ölçek"
+            value={clip.scale}
+            min={0.05}
+            max={3}
+            step={0.01}
+            onChange={(v) => updateClip(clip.id, { scale: v })}
+            format={(v) => `${Math.round(v * 100)}%`}
+          />
+          <Slider
+            label="Döndürme"
+            value={clip.rotation}
+            min={-180}
+            max={180}
+            step={1}
+            onChange={(v) => updateClip(clip.id, { rotation: v })}
+            format={(v) => `${Math.round(v)}°`}
+          />
+          <Slider
+            label="Opaklık"
+            value={clip.opacity}
+            min={0}
+            max={1}
+            step={0.01}
+            onChange={(v) => updateClip(clip.id, { opacity: v })}
+            format={(v) => `${Math.round(v * 100)}%`}
+          />
+          <div className="mini-actions">
+            <IconButton
+              label="Yatay çevir"
+              active={clip.flipH}
+              onClick={() => updateClip(clip.id, { flipH: !clip.flipH })}
+            >
+              <FlipHorizontal2 size={15} />
+            </IconButton>
+            <IconButton
+              label="Dikey çevir"
+              active={clip.flipV}
+              onClick={() => updateClip(clip.id, { flipV: !clip.flipV })}
+            >
+              <FlipVertical2 size={15} />
+            </IconButton>
+            <IconButton
+              label="Dönüşümü sıfırla"
+              onClick={() =>
+                updateClip(clip.id, { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1, flipH: false, flipV: false })
+              }
+            >
+              <RotateCcw size={15} />
+            </IconButton>
+          </div>
+          {clip.type !== 'text' && asset?.width && asset?.height ? (
+            <div className="fit-actions">
+              <button type="button" onClick={() => updateClip(clip.id, { scale: 1, x: 0, y: 0 })}>
+                Çerçeveye sığdır
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const fit = Math.min(project.width / asset.width, project.height / asset.height)
+                  const cover = Math.max(project.width / asset.width, project.height / asset.height)
+                  updateClip(clip.id, { scale: cover / fit, x: 0, y: 0 })
+                }}
+              >
+                Çerçeveyi doldur
+              </button>
+            </div>
+          ) : null}
+
+          <label className="select-field">
+            <span>Karışım modu</span>
+            <select
+              value={clip.blendMode}
+              onChange={(e) => updateClip(clip.id, { blendMode: e.target.value as Clip['blendMode'] })}
+            >
+              {BLEND_MODES.map((b) => (
+                <option key={b.value} value={b.value}>
+                  {b.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {clip.type !== 'text' ? (
+            <div className="crop-block">
+              <div className="crop-head">
+                <span>
+                  <Crop size={13} /> Kırpma
+                </span>
+                <button
+                  type="button"
+                  onClick={() => updateCrop(clip.id, { top: 0, right: 0, bottom: 0, left: 0 })}
+                >
+                  Sıfırla
+                </button>
+              </div>
+              <Slider
+                label="Üst"
+                value={clip.crop.top}
+                min={0}
+                max={0.45}
+                step={0.005}
+                onChange={(v) => updateCrop(clip.id, { top: v })}
+                format={(v) => `${Math.round(v * 100)}%`}
+              />
+              <Slider
+                label="Alt"
+                value={clip.crop.bottom}
+                min={0}
+                max={0.45}
+                step={0.005}
+                onChange={(v) => updateCrop(clip.id, { bottom: v })}
+                format={(v) => `${Math.round(v * 100)}%`}
+              />
+              <Slider
+                label="Sol"
+                value={clip.crop.left}
+                min={0}
+                max={0.45}
+                step={0.005}
+                onChange={(v) => updateCrop(clip.id, { left: v })}
+                format={(v) => `${Math.round(v * 100)}%`}
+              />
+              <Slider
+                label="Sağ"
+                value={clip.crop.right}
+                min={0}
+                max={0.45}
+                step={0.005}
+                onChange={(v) => updateCrop(clip.id, { right: v })}
+                format={(v) => `${Math.round(v * 100)}%`}
+              />
+            </div>
+          ) : null}
+        </Section>
+      ) : null}
+
+      {clip.type !== 'text' && clip.type !== 'audio' ? (
+        <Section title="Renk Ayarları">
+          <Slider
+            label="Parlaklık"
+            value={clip.adjust.brightness}
+            min={0.2}
+            max={2}
+            step={0.01}
+            onChange={(v) => updateAdjust(clip.id, { brightness: v })}
+            format={(v) => `${Math.round(v * 100)}%`}
+          />
+          <Slider
+            label="Kontrast"
+            value={clip.adjust.contrast}
+            min={0.2}
+            max={2.5}
+            step={0.01}
+            onChange={(v) => updateAdjust(clip.id, { contrast: v })}
+            format={(v) => `${Math.round(v * 100)}%`}
+          />
+          <Slider
+            label="Doygunluk"
+            value={clip.adjust.saturation}
+            min={0}
+            max={2.5}
+            step={0.01}
+            onChange={(v) => updateAdjust(clip.id, { saturation: v })}
+            format={(v) => `${Math.round(v * 100)}%`}
+          />
+          <Slider
+            label="Pozlama"
+            value={clip.adjust.exposure}
+            min={-1}
+            max={1}
+            step={0.01}
+            onChange={(v) => updateAdjust(clip.id, { exposure: v })}
+            format={(v) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}`}
+          />
+          <Slider
+            label="Sıcaklık"
+            value={clip.adjust.temperature}
+            min={-1}
+            max={1}
+            step={0.01}
+            onChange={(v) => updateAdjust(clip.id, { temperature: v })}
+            format={(v) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}`}
+          />
+          <Slider
+            label="Renk tonu"
+            value={clip.adjust.tint}
+            min={-1}
+            max={1}
+            step={0.01}
+            onChange={(v) => updateAdjust(clip.id, { tint: v })}
+            format={(v) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}`}
+          />
+          <Slider
+            label="Keskinlik"
+            value={clip.adjust.sharpness}
+            min={0}
+            max={1}
+            step={0.01}
+            onChange={(v) => updateAdjust(clip.id, { sharpness: v })}
+            format={(v) => `${Math.round(v * 100)}%`}
+          />
+          <Slider
+            label="Vinyet"
+            value={clip.adjust.vignette}
+            min={0}
+            max={1}
+            step={0.01}
+            onChange={(v) => updateAdjust(clip.id, { vignette: v })}
+            format={(v) => `${Math.round(v * 100)}%`}
+          />
+          <Slider
+            label="Gren"
+            value={clip.adjust.grain}
+            min={0}
+            max={1}
+            step={0.01}
+            onChange={(v) => updateAdjust(clip.id, { grain: v })}
+            format={(v) => `${Math.round(v * 100)}%`}
+          />
+          <Button
+            onClick={() =>
+              updateAdjust(clip.id, {
+                brightness: 1,
+                contrast: 1,
+                saturation: 1,
+                exposure: 0,
+                temperature: 0,
+                tint: 0,
+                sharpness: 0,
+                vignette: 0,
+                grain: 0,
+              })
+            }
+          >
+            <RotateCcw size={13} /> Ayarları sıfırla
+          </Button>
+        </Section>
+      ) : null}
+
+      {clip.type !== 'audio' ? (
+        <Section
+          title="Efektler"
+          right={
+            <IconButton label="Efekt ekle" onClick={() => useEditor.getState().setLeftTab('effects')}>
+              <Plus size={14} />
+            </IconButton>
+          }
+        >
+          <div className="filter-line">
+            <span>{filter.name}</span>
+            <button type="button" onClick={() => updateClip(clip.id, { filterId: 'none', filterAmount: 1 })}>
+              Kaldır
+            </button>
+          </div>
+          {clip.effects.length === 0 ? (
+            <p className="micro-hint">Henüz efekt yok. Soldaki Efekt sekmesinden ekleyebilirsin.</p>
+          ) : (
+            <div className="fx-stack">
+              {clip.effects.map((fx) => {
+                const def = EFFECT_MAP[fx.type]
+                return (
+                  <div key={fx.id} className={`fx-item ${fx.enabled ? '' : 'off'}`}>
+                    <div className="fx-item-head">
+                      <button
+                        type="button"
+                        className={`fx-dot ${fx.enabled ? 'on' : ''}`}
+                        title={fx.enabled ? 'Kapat' : 'Aç'}
+                        onClick={() => updateEffect(clip.id, fx.id, { enabled: !fx.enabled })}
+                      />
+                      <span>{def?.name ?? fx.type}</span>
+                      <button
+                        type="button"
+                        className="fx-remove"
+                        title="Kaldır"
+                        onClick={() => useEditor.getState().removeEffect(clip.id, fx.id)}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                    {def?.params.map((p) => {
+                      if (p.kind === 'color') {
+                        return (
+                          <ColorField
+                            key={p.key}
+                            label={p.label}
+                            value={String(fx.params[p.key] ?? p.default)}
+                            onChange={(v) => updateEffect(clip.id, fx.id, { params: { ...fx.params, [p.key]: v } })}
+                          />
+                        )
+                      }
+                      if (p.kind === 'toggle') {
+                        return (
+                          <Toggle
+                            key={p.key}
+                            label={p.label}
+                            checked={Boolean(fx.params[p.key] ?? p.default)}
+                            onChange={(v) => updateEffect(clip.id, fx.id, { params: { ...fx.params, [p.key]: v } })}
+                          />
+                        )
+                      }
+                      if (p.kind === 'select') {
+                        return (
+                          <label key={p.key} className="select-field">
+                            <span>{p.label}</span>
+                            <select
+                              value={String(fx.params[p.key] ?? p.default)}
+                              onChange={(e) =>
+                                updateEffect(clip.id, fx.id, { params: { ...fx.params, [p.key]: e.target.value } })
+                              }
+                            >
+                              {p.options?.map((o) => (
+                                <option key={o.value} value={o.value}>
+                                  {o.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )
+                      }
+                      return (
+                        <Slider
+                          key={p.key}
+                          label={p.label}
+                          value={Number(fx.params[p.key] ?? p.default)}
+                          min={p.min}
+                          max={p.max}
+                          step={p.step}
+                          onChange={(v) => updateEffect(clip.id, fx.id, { params: { ...fx.params, [p.key]: v } })}
+                          format={(v) => (p.max <= 1 ? `${Math.round(v * 100)}%` : v.toFixed(p.step < 1 ? 2 : 0))}
+                        />
+                      )
+                    })}
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </Section>
+      ) : null}
+
+      {clip.type !== 'text' && clip.type !== 'audio' ? (
+        <Section
+          title="Yeşil Perde / Chroma"
+          right={<SlidersHorizontal size={14} />}
+        >
+          <Toggle
+            label="Chroma key açık"
+            checked={clip.chroma.enabled}
+            onChange={(v) => updateChroma(clip.id, { enabled: v })}
+          />
+          {clip.chroma.enabled ? (
+            <>
+              <ColorField
+                label="Perde rengi"
+                value={clip.chroma.color}
+                onChange={(v) => updateChroma(clip.id, { color: v })}
+              />
+              <Slider
+                label="Benzerlik"
+                value={clip.chroma.similarity}
+                min={0.01}
+                max={1}
+                step={0.01}
+                onChange={(v) => updateChroma(clip.id, { similarity: v })}
+                format={(v) => `${Math.round(v * 100)}%`}
+              />
+              <Slider
+                label="Yumuşaklık"
+                value={clip.chroma.smoothness}
+                min={0.005}
+                max={0.6}
+                step={0.005}
+                onChange={(v) => updateChroma(clip.id, { smoothness: v })}
+                format={(v) => `${Math.round(v * 100)}%`}
+              />
+              <Slider
+                label="Renk taşması"
+                value={clip.chroma.spill}
+                min={0}
+                max={1}
+                step={0.01}
+                onChange={(v) => updateChroma(clip.id, { spill: v })}
+                format={(v) => `${Math.round(v * 100)}%`}
+              />
+              <p className="micro-hint">Yeşil/mavi perdeyi kaldırmak için perde rengini seç ve benzerliği ayarla.</p>
+            </>
+          ) : null}
+        </Section>
+      ) : null}
+
+      <Section title="Geçiş">
+        <label className="select-field">
+          <span>Giriş geçişi</span>
+          <select
+            value={clip.transitionIn.kind}
+            onChange={(e) =>
+              updateClip(clip.id, {
+                transitionIn: {
+                  kind: e.target.value as TransitionKind,
+                  duration: clip.transitionIn.duration || 0.6,
+                },
+              })
+            }
+          >
+            {TRANSITION_OPTIONS.map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Slider
+          label="Giriş süresi"
+          value={clip.transitionIn.duration}
+          min={0}
+          max={2.5}
+          step={0.05}
+          disabled={clip.transitionIn.kind === 'none'}
+          onChange={(v) => updateClip(clip.id, { transitionIn: { ...clip.transitionIn, duration: v } })}
+          format={(v) => `${v.toFixed(2)} sn`}
+        />
+        <label className="select-field">
+          <span>Çıkış geçişi</span>
+          <select
+            value={clip.transitionOut.kind}
+            onChange={(e) =>
+              updateClip(clip.id, {
+                transitionOut: {
+                  kind: e.target.value as TransitionKind,
+                  duration: clip.transitionOut.duration || 0.6,
+                },
+              })
+            }
+          >
+            {TRANSITION_OPTIONS.map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Slider
+          label="Çıkış süresi"
+          value={clip.transitionOut.duration}
+          min={0}
+          max={2.5}
+          step={0.05}
+          disabled={clip.transitionOut.kind === 'none'}
+          onChange={(v) => updateClip(clip.id, { transitionOut: { ...clip.transitionOut, duration: v } })}
+          format={(v) => `${v.toFixed(2)} sn`}
+        />
+        <p className="micro-hint">Aynı kanalda klipleri üst üste bindirirsen otomatik çapraz geçiş oluşur.</p>
+      </Section>
+
+      {hasAudio ? (
+        <Section
+          title="Ses"
+          right={
+            <IconButton
+              label="Sessiz"
+              active={clip.muted}
+              onClick={() => updateClip(clip.id, { muted: !clip.muted })}
+            >
+              <VolumeX size={14} />
+            </IconButton>
+          }
+        >
+          <Slider
+            label="Ses seviyesi"
+            value={clip.volume}
+            min={0}
+            max={2}
+            step={0.01}
+            disabled={clip.muted}
+            onChange={(v) => updateClip(clip.id, { volume: v })}
+            format={(v) => `${Math.round(v * 100)}%`}
+          />
+          <Slider
+            label="Ses girişi"
+            value={clip.audioFadeIn}
+            min={0}
+            max={5}
+            step={0.05}
+            onChange={(v) => updateClip(clip.id, { audioFadeIn: v })}
+            format={(v) => `${v.toFixed(2)} sn`}
+          />
+          <Slider
+            label="Ses çıkışı"
+            value={clip.audioFadeOut}
+            min={0}
+            max={5}
+            step={0.05}
+            onChange={(v) => updateClip(clip.id, { audioFadeOut: v })}
+            format={(v) => `${v.toFixed(2)} sn`}
+          />
+        </Section>
+      ) : null}
+
+      {clip.type === 'text' && text ? (
+        <Section title="Yazı" right={<Sparkles size={14} />}>
+          <textarea
+            className="text-input"
+            value={text.content}
+            rows={3}
+            onChange={(e) => updateText(clip.id, { content: e.target.value })}
+          />
+          <label className="select-field">
+            <span>Yazı tipi</span>
+            <select
+              value={text.fontFamily}
+              onChange={(e) => updateText(clip.id, { fontFamily: e.target.value })}
+            >
+              {fontOptions(fonts).map((f) => (
+                <option key={f.value} value={f.value}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Slider
+            label="Boyut"
+            value={text.fontSize}
+            min={18}
+            max={320}
+            step={1}
+            onChange={(v) => updateText(clip.id, { fontSize: v })}
+            format={(v) => `${Math.round(v)} px`}
+          />
+          <div className="mini-actions">
+            <IconButton
+              label="Kalın"
+              active={text.bold}
+              onClick={() => updateText(clip.id, { bold: !text!.bold })}
+            >
+              <b>B</b>
+            </IconButton>
+            <IconButton
+              label="İtalik"
+              active={text.italic}
+              onClick={() => updateText(clip.id, { italic: !text!.italic })}
+            >
+              <i>I</i>
+            </IconButton>
+            <IconButton
+              label="Büyük harf"
+              active={text.uppercase}
+              onClick={() => updateText(clip.id, { uppercase: !text!.uppercase })}
+            >
+              <span style={{ fontSize: 11, fontWeight: 800 }}>AA</span>
+            </IconButton>
+            <Segmented
+              options={[
+                { value: 'left', label: 'Sol' },
+                { value: 'center', label: 'Orta' },
+                { value: 'right', label: 'Sağ' },
+              ]}
+              value={text.align}
+              onChange={(v) => updateText(clip.id, { align: v })}
+            />
+          </div>
+          <ColorField label="Renk" value={text.color} onChange={(v) => updateText(clip.id, { color: v })} />
+          <Toggle
+            label="Gradyan dolgu"
+            checked={text.gradient}
+            onChange={(v) => updateText(clip.id, { gradient: v })}
+          />
+          {text.gradient ? (
+            <ColorField
+              label="Gradyan rengi"
+              value={text.gradientColor}
+              onChange={(v) => updateText(clip.id, { gradientColor: v })}
+            />
+          ) : null}
+          <ColorField
+            label="Arka plan"
+            value={text.bgColor}
+            onChange={(v) => updateText(clip.id, { bgColor: v })}
+          />
+          <Slider
+            label="Arka plan yoğunluğu"
+            value={text.bgOpacity}
+            min={0}
+            max={1}
+            step={0.01}
+            onChange={(v) => updateText(clip.id, { bgOpacity: v })}
+            format={(v) => `${Math.round(v * 100)}%`}
+          />
+          <Slider
+            label="Arka plan köşe yuvarlaklığı"
+            value={text.bgRadius}
+            min={0}
+            max={80}
+            step={1}
+            onChange={(v) => updateText(clip.id, { bgRadius: v })}
+            format={(v) => `${Math.round(v)} px`}
+          />
+          <ColorField
+            label="Kontur"
+            value={text.strokeColor}
+            onChange={(v) => updateText(clip.id, { strokeColor: v })}
+          />
+          <Slider
+            label="Kontur kalınlığı"
+            value={text.strokeWidth}
+            min={0}
+            max={24}
+            step={0.5}
+            onChange={(v) => updateText(clip.id, { strokeWidth: v })}
+            format={(v) => `${v} px`}
+          />
+          <Slider
+            label="Harf aralığı"
+            value={text.letterSpacing}
+            min={-4}
+            max={32}
+            step={0.5}
+            onChange={(v) => updateText(clip.id, { letterSpacing: v })}
+            format={(v) => `${v} px`}
+          />
+          <Slider
+            label="Satır yüksekliği"
+            value={text.lineHeight}
+            min={0.8}
+            max={2.2}
+            step={0.01}
+            onChange={(v) => updateText(clip.id, { lineHeight: v })}
+            format={(v) => v.toFixed(2)}
+          />
+          <Toggle
+            checked={text.shadow}
+            onChange={(v) => updateText(clip.id, { shadow: v })}
+            label="Gölge"
+          />
+          {text.shadow ? (
+            <>
+              <ColorField
+                label="Gölge rengi"
+                value={text.shadowColor}
+                onChange={(v) => updateText(clip.id, { shadowColor: v })}
+              />
+              <Slider
+                label="Gölge bulanıklığı"
+                value={text.shadowBlur}
+                min={0}
+                max={60}
+                step={1}
+                onChange={(v) => updateText(clip.id, { shadowBlur: v })}
+                format={(v) => `${Math.round(v)} px`}
+              />
+              <div className="field-row">
+                <NumberField
+                  label="Gölge X"
+                  value={text.shadowOffsetX}
+                  step={1}
+                  onChange={(v) => updateText(clip.id, { shadowOffsetX: v })}
+                  suffix="px"
+                />
+                <NumberField
+                  label="Gölge Y"
+                  value={text.shadowOffsetY}
+                  step={1}
+                  onChange={(v) => updateText(clip.id, { shadowOffsetY: v })}
+                  suffix="px"
+                />
+              </div>
+            </>
+          ) : null}
+          <label className="select-field">
+            <span>Giriş animasyonu</span>
+            <select
+              value={text.animation}
+              onChange={(e) => updateText(clip.id, { animation: e.target.value as TextAnimation })}
+            >
+              {TEXT_ANIMATIONS.map((a) => (
+                <option key={a.value} value={a.value}>
+                  {a.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="select-field">
+            <span>Çıkış animasyonu</span>
+            <select
+              value={text.animationOut}
+              onChange={(e) => updateText(clip.id, { animationOut: e.target.value as TextAnimation })}
+            >
+              {TEXT_ANIMATIONS.map((a) => (
+                <option key={a.value} value={a.value}>
+                  {a.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Slider
+            label="Animasyon süresi"
+            value={text.animationDuration}
+            min={0.1}
+            max={2}
+            step={0.05}
+            onChange={(v) => updateText(clip.id, { animationDuration: v })}
+            format={(v) => `${v.toFixed(2)} sn`}
+          />
+        </Section>
+      ) : null}
+    </div>
+  )
+}
+
+function ProjectInspector() {
+  const project = useEditor((s) => s.project)
+  const assets = useEditor((s) => s.assets)
+  const setProjectSettings = useEditor((s) => s.setProjectSettings)
+  const addTrack = useEditor((s) => s.addTrack)
+
+  const presets = [
+    { label: '16:9', w: 1920, h: 1080 },
+    { label: '9:16', w: 1080, h: 1920 },
+    { label: '1:1', w: 1080, h: 1080 },
+    { label: '4:5', w: 1080, h: 1350 },
+    { label: '21:9', w: 2560, h: 1080 },
+  ]
+
+  return (
+    <div className="inspector-body">
+      <div className="inspector-title">
+        <div>
+          <h3>Proje Ayarları</h3>
+          <span>
+            {project.clips.length} klip · {formatTime(projectDuration(project))}
+          </span>
+        </div>
+      </div>
+
+      <Section title="Görünüm">
+        <div className="aspect-grid">
+          {presets.map((p) => (
+            <button
+              key={p.label}
+              type="button"
+              className={project.width === p.w && project.height === p.h ? 'active' : ''}
+              onClick={() => setProjectSettings({ width: p.w, height: p.h })}
+            >
+              <span>{p.label}</span>
+              <em>
+                {p.w}×{p.h}
+              </em>
+            </button>
+          ))}
+        </div>
+        <div className="field-row">
+          <NumberField
+            label="Genişlik"
+            value={project.width}
+            min={64}
+            max={7680}
+            step={2}
+            onChange={(v) => setProjectSettings({ width: Math.round(v / 2) * 2 })}
+          />
+          <NumberField
+            label="Yükseklik"
+            value={project.height}
+            min={64}
+            max={4320}
+            step={2}
+            onChange={(v) => setProjectSettings({ height: Math.round(v / 2) * 2 })}
+          />
+        </div>
+        <label className="select-field">
+          <span>Kare hızı</span>
+          <select value={project.fps} onChange={(e) => setProjectSettings({ fps: parseInt(e.target.value, 10) })}>
+            <option value={24}>24 fps</option>
+            <option value={25}>25 fps</option>
+            <option value={30}>30 fps</option>
+            <option value={50}>50 fps</option>
+            <option value={60}>60 fps</option>
+          </select>
+        </label>
+        <ColorField
+          label="Arka plan"
+          value={project.background}
+          onChange={(v) => setProjectSettings({ background: v })}
+        />
+      </Section>
+
+      <Section title="Kanallar">
+        <div className="stat-row">
+          <span>Video</span>
+          <strong>{project.tracks.filter((t) => t.type === 'video').length}</strong>
+        </div>
+        <div className="stat-row">
+          <span>Yazı</span>
+          <strong>{project.tracks.filter((t) => t.type === 'text').length}</strong>
+        </div>
+        <div className="stat-row">
+          <span>Ses</span>
+          <strong>{project.tracks.filter((t) => t.type === 'audio').length}</strong>
+        </div>
+        <div className="track-add-row">
+          <button type="button" onClick={() => addTrack('video')}>
+            + Video
+          </button>
+          <button type="button" onClick={() => addTrack('text')}>
+            + Yazı
+          </button>
+          <button type="button" onClick={() => addTrack('audio')}>
+            + Ses
+          </button>
+        </div>
+      </Section>
+
+      <Section title="Ses">
+        <Slider
+          label="Ana ses"
+          value={project.masterVolume}
+          min={0}
+          max={1.5}
+          step={0.01}
+          onChange={(v) => setProjectSettings({ masterVolume: v })}
+          format={(v) => `${Math.round(v * 100)}%`}
+        />
+      </Section>
+
+      <Section title="Kütüphane">
+        <div className="stat-row">
+          <span>Medya</span>
+          <strong>{assets.length}</strong>
+        </div>
+        <div className="stat-row">
+          <span>Klip</span>
+          <strong>{project.clips.length}</strong>
+        </div>
+        <div className="stat-row">
+          <span>Süre</span>
+          <strong>{formatTime(projectDuration(project), true, project.fps)}</strong>
+        </div>
+      </Section>
+
+      <Button
+        variant="danger"
+        className="wide"
+        onClick={() => {
+          if (window.confirm('Tüm zaman çizelgesi temizlensin mi?')) useEditor.getState().resetProject()
+        }}
+      >
+        Zaman çizelgesini temizle
+      </Button>
+    </div>
+  )
+}
+
+export function Inspector() {
+  const selected = useEditor((s) => s.selected)
+  const project = useEditor((s) => s.project)
+  const clips = project.clips.filter((c) => selected.includes(c.id))
+
+  return (
+    <aside className="inspector">
+      {clips.length === 1 ? <ClipInspector clip={clips[0]} /> : null}
+      {clips.length > 1 ? (
+        <div className="inspector-body">
+          <div className="inspector-title">
+            <div>
+              <h3>{clips.length} klip seçili</h3>
+              <span>Toplu işlem</span>
+            </div>
+          </div>
+          <Section title="Toplu">
+            <Slider
+              label="Opaklık"
+              value={clips[0].opacity}
+              min={0}
+              max={1}
+              step={0.01}
+              onChange={(v) => useEditor.getState().updateClips(selected, { opacity: v })}
+              format={(v) => `${Math.round(v * 100)}%`}
+            />
+            <Slider
+              label="Ses"
+              value={clips[0].volume}
+              min={0}
+              max={2}
+              step={0.01}
+              onChange={(v) => useEditor.getState().updateClips(selected, { volume: v })}
+              format={(v) => `${Math.round(v * 100)}%`}
+            />
+            <div className="field-row">
+              <Button onClick={() => useEditor.getState().applyTransition('both', 'fade', 0.6)}>Fade geçiş</Button>
+              <Button onClick={() => useEditor.getState().addEffect('glow')}>Parlama</Button>
+            </div>
+          </Section>
+          <Button variant="danger" className="wide" onClick={() => useEditor.getState().deleteSelected()}>
+            Seçilenleri sil
+          </Button>
+          <Button className="wide" onClick={() => useEditor.getState().rippleDeleteSelected()}>
+            Ripple sil (boşluğu kapat)
+          </Button>
+        </div>
+      ) : null}
+      {clips.length === 0 ? <ProjectInspector /> : null}
+    </aside>
+  )
+}

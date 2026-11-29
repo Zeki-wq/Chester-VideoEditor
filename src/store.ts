@@ -1,0 +1,916 @@
+import { create } from 'zustand'
+import type {
+  Asset,
+  Clip,
+  ClipAdjust,
+  ClipEffect,
+  Crop,
+  ChromaKey,
+  FilterId,
+  Project,
+  SavedProject,
+  TextProps,
+  Tool,
+  Track,
+  TrackType,
+  Transition,
+  TransitionKind,
+} from './types'
+import {
+  DEFAULT_ADJUST,
+  DEFAULT_CHROMA,
+  DEFAULT_CROP,
+  DEFAULT_TEXT,
+  DEFAULT_TRANSITION,
+  projectDuration,
+} from './types'
+import { clamp, uid } from './lib/time'
+import { buildAsset, type ImportSource } from './lib/media'
+import { bridge } from './lib/media'
+import { effectDefaults, makeEffect } from './lib/effects'
+
+export type LeftTab = 'media' | 'effects' | 'transitions' | 'text' | 'library'
+
+function defaultTracks(): Track[] {
+  return [
+    { id: 'trk_v3', type: 'video', name: 'Video 3', muted: false, hidden: false, locked: false },
+    { id: 'trk_v2', type: 'video', name: 'Video 2', muted: false, hidden: false, locked: false },
+    { id: 'trk_v1', type: 'video', name: 'Video 1', muted: false, hidden: false, locked: false },
+    { id: 'trk_t2', type: 'text', name: 'Yazı 2', muted: false, hidden: false, locked: false },
+    { id: 'trk_t1', type: 'text', name: 'Yazı 1', muted: false, hidden: false, locked: false },
+    { id: 'trk_a1', type: 'audio', name: 'Ses 1', muted: false, hidden: false, locked: false },
+    { id: 'trk_a2', type: 'audio', name: 'Ses 2', muted: false, hidden: false, locked: false },
+  ]
+}
+
+export function emptyProject(): Project {
+  return {
+    name: 'Yeni Proje',
+    width: 1920,
+    height: 1080,
+    fps: 30,
+    background: '#000000',
+    masterVolume: 1,
+    tracks: defaultTracks(),
+    clips: [],
+  }
+}
+
+function baseClip(trackId: string, type: Clip['type'], start: number): Clip {
+  return {
+    id: uid('clip'),
+    trackId,
+    type,
+    name: type === 'text' ? 'Yazı' : 'Klip',
+    start,
+    duration: 5,
+    inPoint: 0,
+    speed: 1,
+    x: 0,
+    y: 0,
+    scale: 1,
+    rotation: 0,
+    opacity: 1,
+    flipH: false,
+    flipV: false,
+    filterId: 'none',
+    filterAmount: 1,
+    fadeIn: 0,
+    fadeOut: 0,
+    volume: 1,
+    audioFadeIn: 0,
+    audioFadeOut: 0,
+    muted: false,
+    transitionIn: { ...DEFAULT_TRANSITION },
+    transitionOut: { ...DEFAULT_TRANSITION },
+    adjust: { ...DEFAULT_ADJUST },
+    crop: { ...DEFAULT_CROP },
+    chroma: { ...DEFAULT_CHROMA },
+    blendMode: 'normal',
+    effects: [],
+  }
+}
+
+function makeClip(asset: Asset, trackId: string, start: number): Clip {
+  const isImage = asset.kind === 'image'
+  const type = asset.kind === 'audio' ? 'audio' : isImage ? 'image' : 'video'
+  const clip = baseClip(trackId, type, start)
+  clip.assetId = asset.id
+  clip.name = asset.name.replace(/\.[^.]+$/, '')
+  clip.duration = isImage ? 5 : Math.max(0.2, asset.duration || 5)
+  return clip
+}
+
+function makeTextClip(trackId: string, start: number, text?: Partial<TextProps>): Clip {
+  const clip = baseClip(trackId, 'text', start)
+  clip.name = text?.content?.slice(0, 24) || 'Yazı'
+  clip.text = { ...DEFAULT_TEXT, ...text }
+  return clip
+}
+
+function trackEnd(project: Project, trackId: string): number {
+  let end = 0
+  for (const c of project.clips) {
+    if (c.trackId === trackId) end = Math.max(end, c.start + c.duration)
+  }
+  return end
+}
+
+function primaryTrack(project: Project, kind: Asset['kind'] | Clip['type']): Track {
+  if (kind === 'audio') {
+    return project.tracks.filter((t) => t.type === 'audio').at(0) ?? project.tracks[0]
+  }
+  if (kind === 'text') {
+    return project.tracks.filter((t) => t.type === 'text').at(-1) ?? project.tracks[0]
+  }
+  return project.tracks.filter((t) => t.type === 'video').at(-1) ?? project.tracks[0]
+}
+
+function cloneClip(clip: Clip): Clip {
+  return {
+    ...clip,
+    transitionIn: { ...clip.transitionIn },
+    transitionOut: { ...clip.transitionOut },
+    adjust: { ...clip.adjust },
+    crop: { ...clip.crop },
+    chroma: { ...clip.chroma },
+    effects: clip.effects.map((e) => ({ ...e, params: { ...e.params } })),
+    text: clip.text ? { ...clip.text } : undefined,
+  }
+}
+
+/** Eski .kurgu dosyalarını yeni alanlarla uyumlu hale getirir. */
+export function normalizeClip(raw: Clip): Clip {
+  const clip = raw as Clip & Record<string, unknown>
+  return {
+    ...baseClip(clip.trackId, clip.type ?? 'video', clip.start ?? 0),
+    ...clip,
+    duration: Math.max(0.05, clip.duration ?? 5),
+    speed: clamp(clip.speed ?? 1, 0.05, 16),
+    filterId: clip.filterId ?? 'none',
+    filterAmount: clip.filterAmount ?? 1,
+    fadeIn: clip.fadeIn ?? 0,
+    fadeOut: clip.fadeOut ?? 0,
+    volume: clip.volume ?? 1,
+    audioFadeIn: clip.audioFadeIn ?? 0,
+    audioFadeOut: clip.audioFadeOut ?? 0,
+    muted: !!clip.muted,
+    transitionIn: { ...DEFAULT_TRANSITION, ...(clip.transitionIn ?? {}) },
+    transitionOut: { ...DEFAULT_TRANSITION, ...(clip.transitionOut ?? {}) },
+    adjust: { ...DEFAULT_ADJUST, ...(clip.adjust ?? {}) },
+    crop: { ...DEFAULT_CROP, ...(clip.crop ?? {}) },
+    chroma: { ...DEFAULT_CHROMA, ...(clip.chroma ?? {}) },
+    blendMode: clip.blendMode ?? 'normal',
+    effects: Array.isArray(clip.effects) ? clip.effects.map((e) => ({ ...e, params: { ...e.params } })) : [],
+    text: clip.text ? { ...DEFAULT_TEXT, ...clip.text } : undefined,
+  }
+}
+
+export function normalizeProject(raw: Project): Project {
+  const project = raw as Project & Record<string, unknown>
+  const tracks = (Array.isArray(project.tracks) && project.tracks.length ? project.tracks : defaultTracks()).map(
+    (t) => ({ ...t, locked: !!t.locked }),
+  )
+  const trackIds = new Set(tracks.map((t) => t.id))
+  const clips = (Array.isArray(project.clips) ? project.clips : [])
+    .filter((c) => c && trackIds.has(c.trackId))
+    .map(normalizeClip)
+  return {
+    name: project.name ?? 'Proje',
+    width: project.width ?? 1920,
+    height: project.height ?? 1080,
+    fps: project.fps ?? 30,
+    background: project.background ?? '#000000',
+    masterVolume: project.masterVolume ?? 1,
+    tracks,
+    clips,
+  }
+}
+
+interface EditorState {
+  project: Project
+  assets: Asset[]
+  selected: string[]
+  playhead: number
+  playing: boolean
+  zoom: number
+  snap: boolean
+  tool: Tool
+  leftTab: LeftTab
+  importBusy: boolean
+  history: Project[]
+  future: Project[]
+  clipboard: Clip[]
+  toast: { id: number; text: string } | null
+  lastHistoryAt: number
+
+  setPlayhead: (t: number) => void
+  stepFrames: (frames: number) => void
+  setPlaying: (v: boolean) => void
+  togglePlay: () => void
+  setZoom: (z: number) => void
+  toggleSnap: () => void
+  setTool: (t: Tool) => void
+  setLeftTab: (t: LeftTab) => void
+  notify: (text: string) => void
+
+  pushHistory: (force?: boolean) => void
+  undo: () => void
+  redo: () => void
+
+  importSources: (sources: ImportSource[]) => Promise<Asset[]>
+  addAsset: (asset: Asset) => void
+  removeAsset: (assetId: string) => void
+  addAssetToTimeline: (assetId: string, trackId?: string, start?: number) => void
+  addTextClip: (text?: Partial<TextProps>, trackId?: string) => void
+
+  selectClip: (id: string, additive?: boolean) => void
+  setSelection: (ids: string[]) => void
+  clearSelection: () => void
+  updateClip: (id: string, patch: Partial<Clip>, record?: boolean) => void
+  updateClips: (ids: string[], patch: Partial<Clip>, record?: boolean) => void
+  updateText: (id: string, patch: Partial<TextProps>, record?: boolean) => void
+  updateAdjust: (id: string, patch: Partial<ClipAdjust>, record?: boolean) => void
+  updateCrop: (id: string, patch: Partial<Crop>, record?: boolean) => void
+  updateChroma: (id: string, patch: Partial<ChromaKey>, record?: boolean) => void
+  deleteSelected: () => void
+  rippleDeleteSelected: () => void
+  splitAtPlayhead: () => void
+  splitClipAt: (id: string, time: number) => void
+  duplicateSelected: () => void
+  copySelected: () => void
+  pasteClipboard: () => void
+  setClipFilter: (filterId: FilterId) => void
+  setSpeed: (id: string, speed: number) => void
+  moveClip: (id: string, start: number, trackId?: string) => void
+  applyTransition: (side: 'in' | 'out' | 'both', kind: TransitionKind, duration: number, ids?: string[]) => void
+  addEffect: (type: string, ids?: string[]) => void
+  updateEffect: (clipId: string, effectId: string, patch: Partial<ClipEffect>, record?: boolean) => void
+  removeEffect: (clipId: string, effectId: string) => void
+  setTrack: (id: string, patch: Partial<Track>) => void
+  addTrack: (type: TrackType) => void
+  removeTrack: (id: string) => void
+  setProjectSettings: (patch: Partial<Project>) => void
+  resetProject: () => void
+
+  saveProjectFile: () => Promise<string | null>
+  loadProjectFile: () => Promise<boolean>
+}
+
+export const useEditor = create<EditorState>((set, get) => ({
+  project: emptyProject(),
+  assets: [],
+  selected: [],
+  playhead: 0,
+  playing: false,
+  zoom: 90,
+  snap: true,
+  tool: 'select',
+  leftTab: 'media',
+  importBusy: false,
+  history: [],
+  future: [],
+  clipboard: [],
+  toast: null,
+  lastHistoryAt: 0,
+
+  setPlayhead: (t) =>
+    set((s) => {
+      const dur = projectDuration(s.project)
+      return { playhead: clamp(t, 0, Math.max(0, dur)) }
+    }),
+
+  stepFrames: (frames) =>
+    set((s) => {
+      const dur = projectDuration(s.project)
+      const step = frames / (s.project.fps || 30)
+      return { playhead: clamp(s.playhead + step, 0, Math.max(0, dur)) }
+    }),
+
+  setPlaying: (v) => set({ playing: v }),
+  togglePlay: () => {
+    const s = get()
+    if (projectDuration(s.project) <= 0) return
+    if (!s.playing && s.playhead >= projectDuration(s.project) - 0.02) {
+      set({ playhead: 0, playing: true })
+    } else {
+      set({ playing: !s.playing })
+    }
+  },
+  setZoom: (z) => set({ zoom: clamp(z, 12, 600) }),
+  toggleSnap: () => set((s) => ({ snap: !s.snap })),
+  setTool: (t) => set({ tool: t }),
+  setLeftTab: (t) => set({ leftTab: t }),
+
+  notify: (text) => {
+    const id = Date.now()
+    set({ toast: { id, text } })
+    setTimeout(() => {
+      if (get().toast?.id === id) set({ toast: null })
+    }, 2600)
+  },
+
+  pushHistory: (force = false) => {
+    const s = get()
+    const now = Date.now()
+    if (!force && now - s.lastHistoryAt < 450) return
+    set({
+      history: [...s.history.slice(-79), s.project],
+      future: [],
+      lastHistoryAt: now,
+    })
+  },
+
+  undo: () => {
+    const s = get()
+    if (!s.history.length) return
+    const prev = s.history[s.history.length - 1]
+    set({
+      project: prev,
+      history: s.history.slice(0, -1),
+      future: [s.project, ...s.future],
+      selected: s.selected.filter((id) => prev.clips.some((c) => c.id === id)),
+    })
+  },
+
+  redo: () => {
+    const s = get()
+    if (!s.future.length) return
+    const next = s.future[0]
+    set({
+      project: next,
+      history: [...s.history, s.project],
+      future: s.future.slice(1),
+      selected: s.selected.filter((id) => next.clips.some((c) => c.id === id)),
+    })
+  },
+
+  importSources: async (sources) => {
+    if (!sources.length) return []
+    set({ importBusy: true })
+    const loaded: Asset[] = []
+    for (const src of sources) {
+      try {
+        loaded.push(await buildAsset(src))
+      } catch (err) {
+        console.warn('İçe aktarılamadı', src.name, err)
+      }
+    }
+    if (!loaded.length) {
+      set({ importBusy: false })
+      get().notify('Medya içe aktarılamadı')
+      return []
+    }
+
+    get().pushHistory(true)
+    let project = get().project
+    for (const asset of loaded) {
+      const track = primaryTrack(project, asset.kind)
+      const existingEnd = trackEnd(project, track.id)
+      const start = existingEnd > 0 ? existingEnd : get().playhead
+      project = { ...project, clips: [...project.clips, makeClip(asset, track.id, start)] }
+    }
+    set({
+      project,
+      assets: [...get().assets, ...loaded],
+      importBusy: false,
+      selected: project.clips.slice(-loaded.length).map((c) => c.id),
+    })
+    get().notify(`${loaded.length} medya eklendi`)
+    return loaded
+  },
+
+  addAsset: (asset) => {
+    get().pushHistory(true)
+    const project = get().project
+    const track = primaryTrack(project, asset.kind)
+    const end = trackEnd(project, track.id)
+    const start = end > 0 ? end : get().playhead
+    set({
+      assets: [...get().assets, asset],
+      project: { ...project, clips: [...project.clips, makeClip(asset, track.id, start)] },
+    })
+  },
+
+  removeAsset: (assetId) => {
+    const s = get()
+    if (!s.assets.some((a) => a.id === assetId)) return
+    get().pushHistory(true)
+    set({
+      assets: s.assets.filter((a) => a.id !== assetId),
+      project: { ...s.project, clips: s.project.clips.filter((c) => c.assetId !== assetId) },
+      selected: [],
+    })
+    get().notify('Medya ve ilgili klipler kaldırıldı')
+  },
+
+  addAssetToTimeline: (assetId, trackId, start) => {
+    const asset = get().assets.find((a) => a.id === assetId)
+    if (!asset) return
+    get().pushHistory(true)
+    const project = get().project
+    let track = trackId ? project.tracks.find((t) => t.id === trackId) : undefined
+    if (!track || track.locked) track = primaryTrack(project, asset.kind)
+    const at = start ?? (trackEnd(project, track.id) > 0 ? trackEnd(project, track.id) : get().playhead)
+    const clip = makeClip(asset, track.id, Math.max(0, at))
+    set({
+      project: { ...project, clips: [...project.clips, clip] },
+      selected: [clip.id],
+    })
+  },
+
+  addTextClip: (text, trackId) => {
+    const project = get().project
+    let track = trackId ? project.tracks.find((t) => t.id === trackId) : undefined
+    if (!track || track.locked || track.type !== 'text') track = primaryTrack(project, 'text')
+    if (!track) return
+    get().pushHistory(true)
+    const clip = makeTextClip(track.id, get().playhead, text)
+    set({
+      project: { ...project, clips: [...project.clips, clip] },
+      selected: [clip.id],
+      leftTab: 'text',
+    })
+  },
+
+  selectClip: (id, additive = false) =>
+    set((s) => {
+      if (additive) {
+        return {
+          selected: s.selected.includes(id) ? s.selected.filter((x) => x !== id) : [...s.selected, id],
+        }
+      }
+      return { selected: [id] }
+    }),
+
+  setSelection: (ids) => set({ selected: ids }),
+  clearSelection: () => set({ selected: [] }),
+
+  updateClip: (id, patch, record = true) => {
+    if (record) get().pushHistory()
+    set((s) => ({
+      project: {
+        ...s.project,
+        clips: s.project.clips.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+      },
+    }))
+  },
+
+  updateClips: (ids, patch, record = true) => {
+    if (record) get().pushHistory()
+    const setIds = new Set(ids)
+    set((s) => ({
+      project: {
+        ...s.project,
+        clips: s.project.clips.map((c) => (setIds.has(c.id) ? { ...c, ...patch } : c)),
+      },
+    }))
+  },
+
+  updateText: (id, patch, record = true) => {
+    if (record) get().pushHistory()
+    set((s) => ({
+      project: {
+        ...s.project,
+        clips: s.project.clips.map((c) => {
+          if (c.id !== id) return c
+          const text = { ...(c.text ?? DEFAULT_TEXT), ...patch }
+          return { ...c, name: text.content.slice(0, 28) || 'Yazı', text }
+        }),
+      },
+    }))
+  },
+
+  updateAdjust: (id, patch, record = true) => {
+    if (record) get().pushHistory()
+    set((s) => ({
+      project: {
+        ...s.project,
+        clips: s.project.clips.map((c) => (c.id === id ? { ...c, adjust: { ...c.adjust, ...patch } } : c)),
+      },
+    }))
+  },
+
+  updateCrop: (id, patch, record = true) => {
+    if (record) get().pushHistory()
+    set((s) => ({
+      project: {
+        ...s.project,
+        clips: s.project.clips.map((c) => (c.id === id ? { ...c, crop: { ...c.crop, ...patch } } : c)),
+      },
+    }))
+  },
+
+  updateChroma: (id, patch, record = true) => {
+    if (record) get().pushHistory()
+    set((s) => ({
+      project: {
+        ...s.project,
+        clips: s.project.clips.map((c) => (c.id === id ? { ...c, chroma: { ...c.chroma, ...patch } } : c)),
+      },
+    }))
+  },
+
+  deleteSelected: () => {
+    const s = get()
+    if (!s.selected.length) return
+    get().pushHistory(true)
+    const ids = new Set(s.selected)
+    set({
+      project: { ...s.project, clips: s.project.clips.filter((c) => !ids.has(c.id)) },
+      selected: [],
+    })
+  },
+
+  rippleDeleteSelected: () => {
+    const s = get()
+    if (!s.selected.length) return
+    get().pushHistory(true)
+    const removed = s.project.clips.filter((c) => s.selected.includes(c.id))
+    let clips = s.project.clips
+    const byTrack = new Map<string, Clip[]>()
+    for (const r of removed) {
+      const arr = byTrack.get(r.trackId) ?? []
+      arr.push(r)
+      byTrack.set(r.trackId, arr)
+    }
+    for (const [trackId, list] of byTrack) {
+      list.sort((a, b) => b.start - a.start)
+      for (const r of list) {
+        clips = clips
+          .filter((c) => c.id !== r.id)
+          .map((c) =>
+            c.trackId === trackId && c.start >= r.start + r.duration - 1e-6
+              ? { ...c, start: Math.max(0, c.start - r.duration) }
+              : c,
+          )
+      }
+    }
+    set({ project: { ...s.project, clips }, selected: [] })
+    get().notify('Seçilenler silindi, boşluk kapatıldı')
+  },
+
+  splitClipAt: (id, time) => {
+    const s = get()
+    const clip = s.project.clips.find((c) => c.id === id)
+    if (!clip) return
+    if (time <= clip.start + 0.04 || time >= clip.start + clip.duration - 0.04) return
+    get().pushHistory(true)
+    const leftDur = time - clip.start
+    const rightDur = clip.duration - leftDur
+    const left: Clip = {
+      ...cloneClip(clip),
+      duration: leftDur,
+      transitionOut: { kind: 'none', duration: 0 },
+      fadeOut: 0,
+    }
+    const right: Clip = {
+      ...cloneClip(clip),
+      id: uid('clip'),
+      start: time,
+      duration: rightDur,
+      inPoint: clip.inPoint + leftDur * clip.speed,
+      transitionIn: { kind: 'none', duration: 0 },
+      fadeIn: 0,
+    }
+    set({
+      project: { ...s.project, clips: s.project.clips.flatMap((c) => (c.id === id ? [left, right] : [c])) },
+      selected: [right.id],
+    })
+    get().notify('Klip bölündü')
+  },
+
+  splitAtPlayhead: () => {
+    const s = get()
+    const t = s.playhead
+    const targets = s.project.clips.filter((c) => {
+      if (s.selected.length && !s.selected.includes(c.id)) return false
+      return t > c.start + 0.04 && t < c.start + c.duration - 0.04
+    })
+    if (!targets.length) {
+      get().notify('Bölmek için imleci bir klibin üzerine getir')
+      return
+    }
+    get().pushHistory(true)
+    const ids = new Set(targets.map((c) => c.id))
+    const clips: Clip[] = []
+    for (const c of s.project.clips) {
+      if (!ids.has(c.id)) {
+        clips.push(c)
+        continue
+      }
+      const leftDur = t - c.start
+      const rightDur = c.duration - leftDur
+      clips.push({
+        ...cloneClip(c),
+        duration: leftDur,
+        transitionOut: { kind: 'none', duration: 0 },
+        fadeOut: 0,
+      })
+      clips.push({
+        ...cloneClip(c),
+        id: uid('clip'),
+        start: t,
+        duration: rightDur,
+        inPoint: c.inPoint + leftDur * c.speed,
+        transitionIn: { kind: 'none', duration: 0 },
+        fadeIn: 0,
+      })
+    }
+    set({
+      project: { ...s.project, clips },
+      selected: [],
+    })
+    get().notify(`${targets.length} klip bölündü`)
+  },
+
+  duplicateSelected: () => {
+    const s = get()
+    if (!s.selected.length) return
+    get().pushHistory(true)
+    const ids = new Set(s.selected)
+    const copies: Clip[] = []
+    for (const c of s.project.clips) {
+      if (ids.has(c.id)) copies.push({ ...cloneClip(c), id: uid('clip'), start: c.start + c.duration })
+    }
+    set({
+      project: { ...s.project, clips: [...s.project.clips, ...copies] },
+      selected: copies.map((c) => c.id),
+    })
+  },
+
+  copySelected: () => {
+    const s = get()
+    const clips = s.project.clips.filter((c) => s.selected.includes(c.id)).map(cloneClip)
+    if (!clips.length) return
+    set({ clipboard: clips })
+    get().notify(`${clips.length} klip kopyalandı`)
+  },
+
+  pasteClipboard: () => {
+    const s = get()
+    if (!s.clipboard.length) return
+    get().pushHistory(true)
+    const minStart = Math.min(...s.clipboard.map((c) => c.start))
+    const trackIds = new Set(s.project.tracks.map((t) => t.id))
+    const copies = s.clipboard.map((c) => {
+      const same = s.project.tracks.find((t) => t.id === c.trackId)
+      const track = same && !same.locked ? same : primaryTrack(s.project, c.type)
+      return {
+        ...cloneClip(c),
+        id: uid('clip'),
+        trackId: trackIds.has(track.id) ? track.id : primaryTrack(s.project, c.type).id,
+        start: Math.max(0, s.playhead + (c.start - minStart)),
+      }
+    })
+    set({
+      project: { ...s.project, clips: [...s.project.clips, ...copies] },
+      selected: copies.map((c) => c.id),
+    })
+    get().notify(`${copies.length} klip yapıştırıldı`)
+  },
+
+  setClipFilter: (filterId) => {
+    const s = get()
+    if (!s.selected.length) {
+      get().notify('Önce bir klip seç')
+      return
+    }
+    get().updateClips(s.selected, { filterId, filterAmount: 1 }, true)
+  },
+
+  setSpeed: (id, speed) => {
+    const s = get()
+    const clip = s.project.clips.find((c) => c.id === id)
+    if (!clip) return
+    const sp = clamp(speed, 0.05, 16)
+    const sourceSpan = clip.duration * clip.speed
+    let dur = sourceSpan / sp
+    if (clip.type === 'video' || clip.type === 'audio') {
+      const asset = s.assets.find((a) => a.id === clip.assetId)
+      const maxSpan = asset ? Math.max(0.05, asset.duration - clip.inPoint) : sourceSpan
+      dur = Math.min(dur, maxSpan / sp)
+    }
+    get().updateClip(id, { speed: sp, duration: Math.max(0.1, dur) }, true)
+  },
+
+  moveClip: (id, start, trackId) => {
+    set((s) => ({
+      project: {
+        ...s.project,
+        clips: s.project.clips.map((c) =>
+          c.id === id ? { ...c, start: Math.max(0, start), trackId: trackId ?? c.trackId } : c,
+        ),
+      },
+    }))
+  },
+
+  applyTransition: (side, kind, duration, ids) => {
+    const s = get()
+    const targets = ids?.length ? ids : s.selected
+    if (!targets.length) {
+      get().notify('Önce bir klip seç')
+      return
+    }
+    const dur = clamp(duration, 0.05, 4)
+    const transition: Transition = { kind, duration: kind === 'none' ? 0 : dur }
+    get().updateClips(
+      targets,
+      side === 'both'
+        ? { transitionIn: transition, transitionOut: transition }
+        : side === 'in'
+          ? { transitionIn: transition }
+          : { transitionOut: transition },
+      true,
+    )
+    get().notify(kind === 'none' ? 'Geçiş kaldırıldı' : 'Geçiş uygulandı')
+  },
+
+  addEffect: (type, ids) => {
+    const s = get()
+    const targets = ids?.length ? ids : s.selected
+    if (!targets.length) {
+      get().notify('Önce bir klip seç')
+      return
+    }
+    const targetSet = new Set(targets)
+    get().pushHistory(true)
+    set({
+      project: {
+        ...s.project,
+        clips: s.project.clips.map((c) =>
+          targetSet.has(c.id) && c.type !== 'audio'
+            ? { ...c, effects: [...c.effects, makeEffect(type, uid('fx'))] }
+            : c,
+        ),
+      },
+    })
+    get().notify('Efekt eklendi')
+  },
+
+  updateEffect: (clipId, effectId, patch, record = true) => {
+    if (record) get().pushHistory()
+    set((s) => ({
+      project: {
+        ...s.project,
+        clips: s.project.clips.map((c) =>
+          c.id === clipId
+            ? {
+                ...c,
+                effects: c.effects.map((e) => (e.id === effectId ? { ...e, ...patch, params: { ...e.params, ...(patch.params ?? {}) } } : e)),
+              }
+            : c,
+        ),
+      },
+    }))
+  },
+
+  removeEffect: (clipId, effectId) => {
+    get().pushHistory(true)
+    set((s) => ({
+      project: {
+        ...s.project,
+        clips: s.project.clips.map((c) =>
+          c.id === clipId ? { ...c, effects: c.effects.filter((e) => e.id !== effectId) } : c,
+        ),
+      },
+    }))
+  },
+
+  setTrack: (id, patch) =>
+    set((s) => ({
+      project: {
+        ...s.project,
+        tracks: s.project.tracks.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+      },
+    })),
+
+  addTrack: (type) => {
+    const s = get()
+    const count = s.project.tracks.filter((t) => t.type === type).length + 1
+    const id = uid(`trk_${type}`)
+    const track: Track = {
+      id,
+      type,
+      name: type === 'video' ? `Video ${count}` : type === 'audio' ? `Ses ${count}` : `Yazı ${count}`,
+      muted: false,
+      hidden: false,
+      locked: false,
+    }
+    const tracks = [...s.project.tracks]
+    if (type === 'video') {
+      const idx = tracks.findIndex((t) => t.type !== 'video')
+      tracks.splice(idx < 0 ? 0 : idx, 0, track)
+    } else if (type === 'text') {
+      const idx = tracks.findIndex((t) => t.type === 'audio')
+      tracks.splice(idx < 0 ? tracks.length : idx, 0, track)
+    } else {
+      tracks.push(track)
+    }
+    get().pushHistory(true)
+    set({ project: { ...s.project, tracks } })
+    get().notify(`${track.name} eklendi`)
+  },
+
+  removeTrack: (id) => {
+    const s = get()
+    const track = s.project.tracks.find((t) => t.id === id)
+    if (!track) return
+    if (s.project.tracks.filter((t) => t.type === track.type).length <= 1) {
+      get().notify('Son kanal kaldırılamaz')
+      return
+    }
+    get().pushHistory(true)
+    set({
+      project: {
+        ...s.project,
+        tracks: s.project.tracks.filter((t) => t.id !== id),
+        clips: s.project.clips.filter((c) => c.trackId !== id),
+      },
+      selected: [],
+    })
+    get().notify(`${track.name} kaldırıldı`)
+  },
+
+  setProjectSettings: (patch) => {
+    get().pushHistory(true)
+    set((s) => ({ project: { ...s.project, ...patch } }))
+  },
+
+  resetProject: () => {
+    get().pushHistory(true)
+    set({ project: emptyProject(), selected: [], playhead: 0, playing: false })
+  },
+
+  saveProjectFile: async () => {
+    if (!bridge) {
+      get().notify('Proje kaydetme masaüstü uygulamasında çalışır')
+      return null
+    }
+    const { project, assets } = get()
+    const payload: SavedProject = {
+      version: 2,
+      project,
+      assets: assets.map((a) => ({
+        id: a.id,
+        name: a.name,
+        kind: a.kind,
+        path: a.path,
+        duration: a.duration,
+        width: a.width,
+        height: a.height,
+        thumbnail: a.thumbnail,
+        hasAudio: a.hasAudio,
+        size: a.size,
+      })),
+    }
+    const file = await bridge.saveProject(JSON.stringify(payload, null, 2))
+    if (file) get().notify('Proje kaydedildi')
+    return file
+  },
+
+  loadProjectFile: async () => {
+    if (!bridge) return false
+    const res = await bridge.openProject()
+    if (!res) return false
+    try {
+      const data = JSON.parse(res.data) as SavedProject
+      const assets: Asset[] = []
+      for (const a of data.assets ?? []) {
+        if (a.path) {
+          try {
+            const built = await buildAsset({ name: a.name, path: a.path, size: a.size })
+            built.id = a.id
+            assets.push(built)
+            continue
+          } catch {
+            // dosya bulunamadıysa yer tutucu ekle
+          }
+        }
+        assets.push({ ...a, url: '' })
+      }
+      const project = normalizeProject(data.project)
+      set({
+        project,
+        assets,
+        selected: [],
+        playhead: 0,
+        playing: false,
+        history: [],
+        future: [],
+        tool: 'select',
+      })
+      get().notify('Proje açıldı')
+      return true
+    } catch (err) {
+      console.warn(err)
+      get().notify('Proje dosyası okunamadı')
+      return false
+    }
+  },
+}))
+
+export const selectSelectedClip = (s: EditorState): Clip | undefined =>
+  s.selected.length === 1 ? s.project.clips.find((c) => c.id === s.selected[0]) : undefined
+
+export { effectDefaults }
