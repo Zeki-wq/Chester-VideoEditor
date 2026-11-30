@@ -85,7 +85,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       setError('Zaman çizelgesi boş. Önce bir video ekle.')
       return
     }
-    const safeName = (project.name || 'kurgu').replace(/[\\/:*?"<>|]/g, '-').trim() || 'kurgu'
+    const safeName = (project.name || 'chester').replace(/[\\/:*?"<>|]/g, '-').trim() || 'chester'
     const path = await bridge.chooseSavePath(`${safeName}.mp4`)
     if (!path) return
     const sink = createFileSink(path)

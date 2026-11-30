@@ -1,5 +1,6 @@
 import type { Asset, Project } from '../types'
 import { clamp } from './time'
+import { evaluateSpeedAt, mapTimelineToSourceTime } from './speedRamp'
 
 const cache = new Map<string, AudioBuffer | null>()
 const pending = new Map<string, Promise<AudioBuffer | null>>()
@@ -85,11 +86,17 @@ export function buildPlans(project: Project, assets: Asset[], fromTime: number):
       if (localStart >= clip.duration) continue
 
       const when = Math.max(0, clip.start - fromTime)
-      const offset = clip.inPoint + localStart * clip.speed
+      const ramp = clip.speedRamp && clip.speedRamp.length > 1
+      const offset = ramp
+        ? clip.inPoint + mapTimelineToSourceTime(clip.speedRamp!, localStart, clip.duration)
+        : clip.inPoint + localStart * clip.speed
+      const rate = ramp
+        ? clamp(evaluateSpeedAt(clip.speedRamp!, localStart / Math.max(0.001, clip.duration)), 0.0625, 16)
+        : clamp(clip.speed, 0.0625, 16)
       if (offset >= buffer.duration - 0.01) continue
 
       let duration = clip.duration - localStart
-      const available = (buffer.duration - offset) / clip.speed
+      const available = (buffer.duration - offset) / rate
       duration = Math.min(duration, available)
       if (duration <= 0.01) continue
 
@@ -110,7 +117,7 @@ export function buildPlans(project: Project, assets: Asset[], fromTime: number):
         when,
         offset,
         duration,
-        rate: clamp(clip.speed, 0.0625, 16),
+        rate,
         gain: full,
         startGain: clamp(startGain, 0, 1),
         fadeInRemaining: Math.max(0, fadeIn - localStart),

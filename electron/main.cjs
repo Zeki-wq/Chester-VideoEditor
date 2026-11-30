@@ -99,8 +99,8 @@ function createWindow() {
     height,
     minWidth: 1120,
     minHeight: 680,
-    backgroundColor: '#0b0d12',
-    title: 'Kurgu',
+    backgroundColor: '#0e0f11',
+    title: 'Chester',
     show: false,
     autoHideMenuBar: true,
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
@@ -184,7 +184,7 @@ app.whenReady().then(() => {
   ipcMain.handle('dialog:save-video', async (_e, suggested) => {
     const res = await dialog.showSaveDialog({
       title: 'Videoyu Kaydet',
-      defaultPath: suggested || 'kurgu.mp4',
+      defaultPath: suggested || 'chester.mp4',
       filters: [{ name: 'MP4 Video', extensions: ['mp4'] }],
     })
     if (res.canceled || !res.filePath) return null
@@ -242,8 +242,8 @@ app.whenReady().then(() => {
   ipcMain.handle('project:save', async (_e, json) => {
     const res = await dialog.showSaveDialog({
       title: 'Projeyi Kaydet',
-      defaultPath: 'proje.kurgu',
-      filters: [{ name: 'Kurgu Projesi', extensions: ['kurgu'] }],
+      defaultPath: 'proje.chester',
+      filters: [{ name: 'Chester Projesi', extensions: ['chester'] }],
     })
     if (res.canceled || !res.filePath) return null
     await fs.promises.writeFile(res.filePath, json, 'utf8')
@@ -254,7 +254,7 @@ app.whenReady().then(() => {
     const res = await dialog.showOpenDialog({
       title: 'Proje Aç',
       properties: ['openFile'],
-      filters: [{ name: 'Kurgu Projesi', extensions: ['kurgu', 'json'] }],
+      filters: [{ name: 'Chester Projesi', extensions: ['chester', 'kurgu', 'json'] }],
     })
     if (res.canceled || !res.filePaths[0]) return null
     const data = await fs.promises.readFile(res.filePaths[0], 'utf8')

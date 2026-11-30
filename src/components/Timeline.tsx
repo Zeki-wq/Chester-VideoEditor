@@ -91,11 +91,12 @@ function trackTypeForClip(clip: Clip): Track['type'] {
   return 'video'
 }
 
-function collectSnapTargets(excludeId: string): number[] {
+function collectSnapTargets(excludeIds: string[]): number[] {
   const st = useEditor.getState()
+  const skip = new Set(excludeIds)
   const out: number[] = [0, st.playhead]
   for (const c of st.project.clips) {
-    if (c.id === excludeId) continue
+    if (skip.has(c.id)) continue
     out.push(c.start, c.start + c.duration)
   }
   return out
@@ -120,12 +121,14 @@ const ClipBlock = memo(function ClipBlock({
   selected,
   zoom,
   onDown,
+  onContext,
 }: {
   clip: Clip
   asset?: Asset
   selected: boolean
   zoom: number
   onDown: (e: React.PointerEvent, clip: Clip, mode: DragMode) => void
+  onContext: (e: React.MouseEvent, clip: Clip) => void
 }) {
   const width = Math.max(2, clip.duration * zoom)
   const thumb = asset?.thumbnail
@@ -133,8 +136,10 @@ const ClipBlock = memo(function ClipBlock({
   return (
     <div
       className={`clip ${clip.type} ${selected ? 'selected' : ''}`}
+      data-clip-id={clip.id}
       style={{ left: clip.start * zoom, width }}
       onPointerDown={(e) => onDown(e, clip, 'move')}
+      onContextMenu={(e) => onContext(e, clip)}
       title={`${clip.name}${fxCount ? ` · ${fxCount} efekt` : ''}`}
     >
       {thumb && clip.type !== 'text' ? (
@@ -223,8 +228,26 @@ export function Timeline() {
   const snap = useEditor((s) => s.snap)
   const tool = useEditor((s) => s.tool)
   const [addOpen, setAddOpen] = useState(false)
+  const [marquee, setMarquee] = useState<{ left: number; top: number; width: number; height: number } | null>(null)
+  const [snapLine, setSnapLine] = useState<number | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; clipId: string } | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const playheadRef = useRef<HTMLDivElement>(null)
+  const playheadTimeRef = useRef<HTMLSpanElement>(null)
+
+  useEffect(() => {
+    if (!menu) return
+    const close = () => setMenu(null)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenu(null)
+    }
+    window.addEventListener('pointerdown', close)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', close)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [menu])
 
   const duration = projectDuration(project)
   const contentW = Math.max((duration + 8) * zoom, 900)
@@ -258,6 +281,9 @@ export function Timeline() {
       if (playheadRef.current) {
         playheadRef.current.style.transform = `translateX(${st.playhead * st.zoom}px)`
       }
+      if (playheadTimeRef.current) {
+        playheadTimeRef.current.textContent = formatTime(st.playhead, true, st.project.fps)
+      }
       const el = scrollRef.current
       if (el && st.playing) {
         const x = st.playhead * st.zoom
@@ -281,7 +307,7 @@ export function Timeline() {
         const rect = el.getBoundingClientRect()
         const x = e.clientX - rect.left + el.scrollLeft
         const time = x / useEditor.getState().zoom
-        const next = clamp(useEditor.getState().zoom * (e.deltaY < 0 ? 1.15 : 0.87), 12, 600)
+        const next = clamp(useEditor.getState().zoom * (e.deltaY < 0 ? 1.15 : 0.87), 2, 600)
         useEditor.getState().setZoom(next)
         requestAnimationFrame(() => {
           el.scrollLeft = Math.max(0, time * next - (e.clientX - rect.left))
@@ -317,7 +343,9 @@ export function Timeline() {
       return
     }
 
-    st.selectClip(clip.id, e.shiftKey)
+    const wasSelected = st.selected.includes(clip.id)
+    if (e.shiftKey) st.selectClip(clip.id, true)
+    else if (!wasSelected) st.selectClip(clip.id, false)
     st.pushHistory(true)
 
     const zoomNow = st.zoom
@@ -330,7 +358,21 @@ export function Timeline() {
       rect: el.getBoundingClientRect(),
     }))
     const startX = e.clientX
-    const targets = collectSnapTargets(clip.id)
+    const selectedNow = useEditor.getState().selected
+    const groupIds =
+      mode === 'move' && selectedNow.includes(clip.id) && selectedNow.length > 1
+        ? selectedNow.filter((id) => {
+            const c = st.project.clips.find((x) => x.id === id)
+            const t = c ? st.project.tracks.find((x) => x.id === c.trackId) : undefined
+            return c && !t?.locked
+          })
+        : [clip.id]
+    const groupOrigins = new Map<string, number>()
+    for (const id of groupIds) {
+      const c = st.project.clips.find((x) => x.id === id)
+      if (c) groupOrigins.set(id, c.start)
+    }
+    const targets = collectSnapTargets(groupIds)
     const snapEnabled = st.snap
 
     const onMove = (ev: PointerEvent) => {
@@ -340,13 +382,32 @@ export function Timeline() {
 
       if (mode === 'move') {
         let newStart = Math.max(0, orig.start + dx)
+        let snappedAt: number | null = null
         if (snapEnabled) {
           const snappedStart = snapTo(newStart, targets, threshold)
           const snappedEnd = snapTo(newStart + orig.duration, targets, threshold)
-          if (snappedStart !== newStart) newStart = snappedStart
-          else if (snappedEnd !== newStart + orig.duration) newStart = snappedEnd - orig.duration
+          if (snappedStart !== newStart) {
+            newStart = snappedStart
+            snappedAt = snappedStart
+          } else if (snappedEnd !== newStart + orig.duration) {
+            newStart = snappedEnd - orig.duration
+            snappedAt = snappedEnd
+          }
           newStart = Math.max(0, newStart)
         }
+        setSnapLine(snappedAt)
+
+        if (groupIds.length > 1) {
+          const minOrigin = Math.min(...groupOrigins.values())
+          const applied = Math.max(newStart - orig.start, -minOrigin)
+          const updates = groupIds.map((id) => ({
+            id,
+            start: Math.max(0, (groupOrigins.get(id) ?? 0) + applied),
+          }))
+          state.shiftClips(updates, false)
+          return
+        }
+
         let trackId = orig.trackId
         const hit = lanes.find((l) => ev.clientY >= l.rect.top && ev.clientY <= l.rect.bottom)
         if (hit) {
@@ -356,6 +417,8 @@ export function Timeline() {
         state.moveClip(clip.id, newStart, trackId)
         return
       }
+
+      setSnapLine(null)
 
       if (mode === 'trim-l') {
         const minDelta = Math.max(-orig.inPoint / Math.max(0.01, clip.speed), -orig.start)
@@ -393,6 +456,7 @@ export function Timeline() {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       document.body.classList.remove('is-dragging')
+      setSnapLine(null)
     }
 
     window.addEventListener('pointermove', onMove)
@@ -403,10 +467,70 @@ export function Timeline() {
   const onLanePointerDown = (e: React.PointerEvent, _track: Track) => {
     if (e.button !== 0) return
     const st = useEditor.getState()
-    st.clearSelection()
     st.setPlaying(false)
-    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
-    st.setPlayhead((e.clientX - rect.left) / zoom)
+    const lanesEl = (e.currentTarget as HTMLElement).parentElement
+    if (!lanesEl) return
+    const rect = lanesEl.getBoundingClientRect()
+    const startX = e.clientX - rect.left
+    const startY = e.clientY - rect.top
+    st.setPlayhead(startX / st.zoom)
+    if (st.tool === 'razor') return
+    const additive = e.shiftKey
+    if (!additive) st.clearSelection()
+
+    let moved = false
+    let lastX = startX
+    let lastY = startY
+
+    const onMove = (ev: PointerEvent) => {
+      const x = ev.clientX - rect.left
+      const y = ev.clientY - rect.top
+      if (!moved && Math.hypot(x - startX, y - startY) < 4) return
+      moved = true
+      lastX = x
+      lastY = y
+      setMarquee({
+        left: Math.min(startX, x),
+        top: Math.min(startY, y),
+        width: Math.abs(x - startX),
+        height: Math.abs(y - startY),
+      })
+    }
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      setMarquee(null)
+      if (!moved) return
+      const state = useEditor.getState()
+      const t1 = Math.min(startX, lastX) / state.zoom
+      const t2 = Math.max(startX, lastX) / state.zoom
+      const y1 = Math.min(startY, lastY)
+      const y2 = Math.max(startY, lastY)
+      const trackIds = new Set<string>()
+      for (const el of document.querySelectorAll<HTMLElement>('[data-lane]')) {
+        const r = el.getBoundingClientRect()
+        const top = r.top - rect.top
+        const bottom = r.bottom - rect.top
+        if (bottom >= y1 && top <= y2 && el.dataset.lane) trackIds.add(el.dataset.lane)
+      }
+      const hit = state.project.clips
+        .filter((c) => trackIds.has(c.trackId) && c.start < t2 && c.start + c.duration > t1)
+        .map((c) => c.id)
+      const ids = additive ? Array.from(new Set([...state.selected, ...hit])) : hit
+      state.setSelection(ids)
+    }
+
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }
+
+  const onClipContextMenu = (e: React.MouseEvent, clip: Clip) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const st = useEditor.getState()
+    if (!st.selected.includes(clip.id)) st.selectClip(clip.id)
+    setMenu({ x: e.clientX, y: e.clientY, clipId: clip.id })
   }
 
   const onRulerPointerDown = (e: React.PointerEvent) => {
@@ -450,7 +574,7 @@ export function Timeline() {
   const fitZoom = () => {
     const el = scrollRef.current
     if (!el) return
-    const z = clamp((el.clientWidth - 40) / Math.max(1, duration + 1), 12, 600)
+    const z = clamp((el.clientWidth - 40) / Math.max(1, duration + 1), 2, 600)
     useEditor.getState().setZoom(z)
     el.scrollLeft = 0
   }
@@ -508,14 +632,14 @@ export function Timeline() {
           </IconButton>
           <IconButton
             label="Ripple sil"
-            title="Ripple sil — boşluğu kapat (Shift+Del)"
+            title="Sil — boşluğu kapat (Del)"
             onClick={() => useEditor.getState().rippleDeleteSelected()}
           >
             <Eraser size={15} />
           </IconButton>
           <IconButton
             label="Sil"
-            title="Sil (Del)"
+            title="Sil — boşluk kalır (Shift+Del)"
             danger
             onClick={() => useEditor.getState().deleteSelected()}
           >
@@ -598,10 +722,10 @@ export function Timeline() {
           </IconButton>
           <input
             type="range"
-            min={12}
-            max={400}
+            min={2}
+            max={600}
             step={1}
-            value={Math.min(400, zoom)}
+            value={Math.min(600, zoom)}
             onChange={(e) => useEditor.getState().setZoom(parseFloat(e.target.value))}
             aria-label="Zaman çizelgesi yakınlaştırma"
           />
@@ -640,6 +764,7 @@ export function Timeline() {
                   className={`lane ${track.type} ${track.locked ? 'locked' : ''}`}
                   style={{ height: ROW_H }}
                   onPointerDown={(e) => onLanePointerDown(e, track)}
+                  onContextMenu={(e) => e.preventDefault()}
                   onDragOver={(e) => {
                     if (e.dataTransfer.types.includes('application/x-kurgu-asset')) {
                       e.preventDefault()
@@ -656,18 +781,112 @@ export function Timeline() {
                       selected={selectedSet.has(clip.id)}
                       zoom={zoom}
                       onDown={beginDrag}
+                      onContext={onClipContextMenu}
                     />
                   ))}
                 </div>
               ))}
+              {snapLine !== null ? (
+                <div className="snap-line" style={{ left: snapLine * zoom }} aria-hidden />
+              ) : null}
+              {marquee ? (
+                <div
+                  className="marquee"
+                  style={{ left: marquee.left, top: marquee.top, width: marquee.width, height: marquee.height }}
+                  aria-hidden
+                />
+              ) : null}
             </div>
 
             <div className="playhead" ref={playheadRef}>
               <div className="playhead-head" />
+              <span className="playhead-time" ref={playheadTimeRef} />
             </div>
           </div>
         </div>
       </div>
+
+      {menu ? (
+        <div
+          className="clip-menu"
+          style={{ left: menu.x, top: menu.y }}
+          onPointerDown={(e) => e.stopPropagation()}
+          role="menu"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              useEditor.getState().splitAtPlayhead()
+              setMenu(null)
+            }}
+          >
+            <Scissors size={14} /> İmleçte böl
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              useEditor.getState().copySelected()
+              setMenu(null)
+            }}
+          >
+            <Copy size={14} /> Kopyala
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              useEditor.getState().duplicateSelected()
+              setMenu(null)
+            }}
+          >
+            <Copy size={14} /> Çoğalt
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              useEditor.getState().pasteClipboard()
+              setMenu(null)
+            }}
+          >
+            <ClipboardPaste size={14} /> Yapıştır
+          </button>
+          <span className="clip-menu-sep" />
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              useEditor.getState().detachAudio(menu.clipId)
+              setMenu(null)
+            }}
+          >
+            <Volume2 size={14} /> Sesi ayır
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              useEditor.getState().rippleDeleteSelected()
+              setMenu(null)
+            }}
+          >
+            <Eraser size={14} /> Ripple sil
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="danger"
+            onClick={() => {
+              useEditor.getState().deleteSelected()
+              setMenu(null)
+            }}
+          >
+            <Trash2 size={14} /> Sil
+          </button>
+        </div>
+      ) : null}
     </div>
   )
 }

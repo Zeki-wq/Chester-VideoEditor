@@ -1,10 +1,10 @@
 {
-  "name": "kurgu",
-  "productName": "Kurgu",
+  "name": "chester",
+  "productName": "Chester",
   "private": true,
-  "version": "1.0.0",
-  "description": "Kurgu — CapCut benzeri masaüstü video editörü",
-  "author": "Kurgu",
+  "version": "2.1.0",
+  "description": "Chester — CapCut benzeri masaüstü video editörü",
+  "author": "Chester",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
@@ -32,8 +32,8 @@
     "vite": "^7.2.2"
   },
   "build": {
-    "appId": "com.kurgu.editor",
-    "productName": "Kurgu",
+    "appId": "com.chester.editor",
+    "productName": "Chester",
     "directories": {
       "output": "release"
     },
@@ -58,7 +58,7 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "shortcutName": "Kurgu"
+      "shortcutName": "Chester"
     }
   }
 }

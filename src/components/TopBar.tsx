@@ -18,9 +18,14 @@ export function TopBar({ onExport, onHelp }: { onExport: () => void; onHelp: () 
   return (
     <header className="topbar">
       <div className="brand">
-        <div className="logo">K</div>
+        <div className="logo" aria-hidden>
+          <svg viewBox="0 0 32 32" width="17" height="17">
+            <rect x="5" y="8" width="22" height="16" rx="3.4" fill="none" stroke="currentColor" strokeWidth="2.1" />
+            <path d="M14.4 12.6v6.8l5.6-3.4z" fill="currentColor" />
+          </svg>
+        </div>
         <div className="brand-name">
-          Kurgu <em>video editör</em>
+          Chester <em>video editör</em>
         </div>
       </div>
 

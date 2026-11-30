@@ -1,3 +1,7 @@
+import type { ClipKeyframes } from './lib/keyframes'
+import type { MaskConfig } from './lib/masks'
+import type { SpeedPoint } from './lib/speedRamp'
+
 export type AssetKind = 'video' | 'audio' | 'image'
 export type TrackType = 'video' | 'audio' | 'text'
 export type ClipType = 'video' | 'image' | 'audio' | 'text'
@@ -38,6 +42,16 @@ export type TransitionKind =
   | 'blur'
   | 'circle'
   | 'spin'
+  | 'dissolve'
+  | 'whipLeft'
+  | 'whipRight'
+  | 'flashWhite'
+  | 'flashBlack'
+  | 'glitchCut'
+  | 'lightLeak'
+  | 'crossZoom'
+  | 'lumaFade'
+  | 'filmRoll'
 
 export type BlendMode =
   | 'normal'
@@ -97,6 +111,8 @@ export interface TextProps {
   animation: TextAnimation
   animationOut: TextAnimation
   animationDuration: number
+  karaoke: boolean
+  karaokeColor: string
 }
 
 export interface Transition {
@@ -171,6 +187,15 @@ export interface Clip {
   blendMode: BlendMode
   effects: ClipEffect[]
   text?: TextProps
+  /** Premiere tarzı özellik keyframe'leri (klip içi yerel zaman). */
+  keyframes?: ClipKeyframes
+  /** Şekil maskesi. */
+  mask?: MaskConfig
+  /** Kitaplıktaki .cube LUT kimliği ve karışım oranı. */
+  lutId?: string
+  lutAmount?: number
+  /** CapCut tarzı hız eğrisi noktaları (0..1 normalize zaman). */
+  speedRamp?: SpeedPoint[]
 }
 
 export interface Track {
@@ -225,6 +250,8 @@ export const DEFAULT_TEXT: TextProps = {
   animation: 'fade',
   animationOut: 'fade',
   animationDuration: 0.55,
+  karaoke: false,
+  karaokeColor: '#ffe066',
 }
 
 export const DEFAULT_ADJUST: ClipAdjust = {

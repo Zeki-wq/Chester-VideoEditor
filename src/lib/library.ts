@@ -6,6 +6,13 @@ import {
   type FilterDef,
   type OverlayKind,
 } from './effects'
+import {
+  parseCubeLut,
+  registerLut,
+  registerLuts,
+  unregisterLut,
+  type CubeLut3D,
+} from './lutParser'
 
 export interface CustomFont {
   id: string
@@ -19,6 +26,7 @@ const DB_NAME = 'kurgu-library'
 const DB_VERSION = 1
 const FONT_STORE = 'fonts'
 const FILTER_KEY = 'kurgu.customFilters'
+const LUT_KEY = 'kurgu.customLuts'
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -150,30 +158,82 @@ function saveFilterStore(filters: FilterDef[]): void {
   } catch {}
 }
 
+interface StoredLut {
+  id: string
+  title: string
+  size: number
+  domainMin: [number, number, number]
+  domainMax: [number, number, number]
+  data: number[]
+}
+
+function loadLutStore(): CubeLut3D[] {
+  try {
+    const raw = localStorage.getItem(LUT_KEY)
+    if (!raw) return []
+    const data = JSON.parse(raw) as StoredLut[]
+    if (!Array.isArray(data)) return []
+    return data
+      .filter((l) => l && l.size > 1 && Array.isArray(l.data))
+      .map((l) => ({
+        id: l.id,
+        title: l.title || 'Özel LUT',
+        size: l.size,
+        domainMin: l.domainMin ?? [0, 0, 0],
+        domainMax: l.domainMax ?? [1, 1, 1],
+        data: new Float32Array(l.data),
+      }))
+  } catch {
+    return []
+  }
+}
+
+function saveLutStore(luts: CubeLut3D[]): void {
+  try {
+    const serialized: StoredLut[] = luts.map((l) => ({
+      id: l.id,
+      title: l.title,
+      size: l.size,
+      domainMin: l.domainMin,
+      domainMax: l.domainMax,
+      data: Array.from(l.data),
+    }))
+    localStorage.setItem(LUT_KEY, JSON.stringify(serialized))
+  } catch (err) {
+    console.warn('LUT kaydedilemedi', err)
+  }
+}
+
 interface LibraryState {
   ready: boolean
   fonts: CustomFont[]
   customFilters: FilterDef[]
+  luts: CubeLut3D[]
   load: () => Promise<void>
   addFont: (file: File) => Promise<CustomFont | null>
   removeFont: (id: string) => Promise<void>
   importFilterPack: (text: string, fileName?: string) => number
   removeFilter: (id: string) => void
   exportSamplePack: () => string
+  importLut: (text: string, fileName?: string) => CubeLut3D
+  removeLut: (id: string) => void
 }
 
 export const useLibrary = create<LibraryState>((set, get) => ({
   ready: false,
   fonts: [],
   customFilters: [],
+  luts: [],
 
   load: async () => {
     if (get().ready) return
     const filters = loadFilterStore()
     registerCustomFilters(filters)
+    const luts = loadLutStore()
+    registerLuts(luts)
     const fonts = await dbAllFonts()
     for (const f of fonts) await registerFont(f)
-    set({ fonts, customFilters: filters, ready: true })
+    set({ fonts, customFilters: filters, luts, ready: true })
   },
 
   addFont: async (file) => {
@@ -230,6 +290,22 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     registerCustomFilters(filters)
     saveFilterStore(filters)
     set({ customFilters: filters })
+  },
+
+  importLut: (text, fileName) => {
+    const lut = parseCubeLut(text, fileName ?? 'Özel LUT')
+    registerLut(lut)
+    const luts = [...get().luts, lut]
+    saveLutStore(luts)
+    set({ luts })
+    return lut
+  },
+
+  removeLut: (id) => {
+    unregisterLut(id)
+    const luts = get().luts.filter((l) => l.id !== id)
+    saveLutStore(luts)
+    set({ luts })
   },
 
   exportSamplePack: () =>

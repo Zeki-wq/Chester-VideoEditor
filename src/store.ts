@@ -28,6 +28,14 @@ import { clamp, uid } from './lib/time'
 import { buildAsset, type ImportSource } from './lib/media'
 import { bridge } from './lib/media'
 import { effectDefaults, makeEffect } from './lib/effects'
+import { DEFAULT_MASK, type MaskConfig } from './lib/masks'
+import {
+  removeKeyframe as removeKeyframeFromMap,
+  upsertKeyframe,
+  type EasingKind,
+  type KeyframeProperty,
+} from './lib/keyframes'
+import type { SpeedPoint } from './lib/speedRamp'
 
 export type LeftTab = 'media' | 'effects' | 'transitions' | 'text' | 'library'
 
@@ -88,6 +96,10 @@ function baseClip(trackId: string, type: Clip['type'], start: number): Clip {
     chroma: { ...DEFAULT_CHROMA },
     blendMode: 'normal',
     effects: [],
+    keyframes: {},
+    mask: { ...DEFAULT_MASK },
+    lutAmount: 1,
+    speedRamp: [],
   }
 }
 
@@ -136,6 +148,13 @@ function cloneClip(clip: Clip): Clip {
     chroma: { ...clip.chroma },
     effects: clip.effects.map((e) => ({ ...e, params: { ...e.params } })),
     text: clip.text ? { ...clip.text } : undefined,
+    mask: { ...(clip.mask ?? DEFAULT_MASK) },
+    keyframes: clip.keyframes
+      ? Object.fromEntries(
+          Object.entries(clip.keyframes).map(([k, list]) => [k, (list ?? []).map((f) => ({ ...f }))]),
+        )
+      : {},
+    speedRamp: (clip.speedRamp ?? []).map((p) => ({ ...p })),
   }
 }
 
@@ -163,6 +182,11 @@ export function normalizeClip(raw: Clip): Clip {
     blendMode: clip.blendMode ?? 'normal',
     effects: Array.isArray(clip.effects) ? clip.effects.map((e) => ({ ...e, params: { ...e.params } })) : [],
     text: clip.text ? { ...DEFAULT_TEXT, ...clip.text } : undefined,
+    keyframes: clip.keyframes && typeof clip.keyframes === 'object' ? clip.keyframes : {},
+    mask: { ...DEFAULT_MASK, ...(clip.mask ?? {}) },
+    lutId: clip.lutId,
+    lutAmount: clamp(Number(clip.lutAmount ?? 1), 0, 1),
+    speedRamp: Array.isArray(clip.speedRamp) ? clip.speedRamp : [],
   }
 }
 
@@ -233,8 +257,16 @@ interface EditorState {
   updateAdjust: (id: string, patch: Partial<ClipAdjust>, record?: boolean) => void
   updateCrop: (id: string, patch: Partial<Crop>, record?: boolean) => void
   updateChroma: (id: string, patch: Partial<ChromaKey>, record?: boolean) => void
+  updateMask: (id: string, patch: Partial<MaskConfig>, record?: boolean) => void
+  setKeyframe: (id: string, prop: KeyframeProperty, time: number, value: number, easing?: EasingKind) => void
+  removeKeyframe: (id: string, prop: KeyframeProperty, keyframeId: string) => void
+  clearKeyframes: (id: string, prop?: KeyframeProperty) => void
+  setLut: (id: string, lutId: string | undefined, amount?: number) => void
+  setSpeedRamp: (id: string, points: SpeedPoint[]) => void
   deleteSelected: () => void
   rippleDeleteSelected: () => void
+  shiftClips: (updates: Array<{ id: string; start: number }>, record?: boolean) => void
+  detachAudio: (id: string) => void
   splitAtPlayhead: () => void
   splitClipAt: (id: string, time: number) => void
   duplicateSelected: () => void
@@ -297,7 +329,7 @@ export const useEditor = create<EditorState>((set, get) => ({
       set({ playing: !s.playing })
     }
   },
-  setZoom: (z) => set({ zoom: clamp(z, 12, 600) }),
+  setZoom: (z) => set({ zoom: clamp(z, 2, 600) }),
   toggleSnap: () => set((s) => ({ snap: !s.snap })),
   setTool: (t) => set({ tool: t }),
   setLeftTab: (t) => set({ leftTab: t }),
@@ -511,6 +543,83 @@ export const useEditor = create<EditorState>((set, get) => ({
     }))
   },
 
+  updateMask: (id, patch, record = true) => {
+    if (record) get().pushHistory()
+    set((s) => ({
+      project: {
+        ...s.project,
+        clips: s.project.clips.map((c) =>
+          c.id === id ? { ...c, mask: { ...DEFAULT_MASK, ...(c.mask ?? {}), ...patch } } : c,
+        ),
+      },
+    }))
+  },
+
+  setKeyframe: (id, prop, time, value, easing = 'easeInOut') => {
+    const s = get()
+    const clip = s.project.clips.find((c) => c.id === id)
+    if (!clip) return
+    const local = clamp(time - clip.start, 0, Math.max(0, clip.duration))
+    get().pushHistory(true)
+    set({
+      project: {
+        ...s.project,
+        clips: s.project.clips.map((c) =>
+          c.id === id ? { ...c, keyframes: upsertKeyframe(c.keyframes, prop, local, value, easing) } : c,
+        ),
+      },
+    })
+    get().notify(`${prop} için keyframe eklendi`)
+  },
+
+  removeKeyframe: (id, prop, keyframeId) => {
+    get().pushHistory(true)
+    set((s) => ({
+      project: {
+        ...s.project,
+        clips: s.project.clips.map((c) =>
+          c.id === id ? { ...c, keyframes: removeKeyframeFromMap(c.keyframes, prop, keyframeId) } : c,
+        ),
+      },
+    }))
+  },
+
+  clearKeyframes: (id, prop) => {
+    get().pushHistory(true)
+    set((s) => ({
+      project: {
+        ...s.project,
+        clips: s.project.clips.map((c) => {
+          if (c.id !== id) return c
+          if (!prop) return { ...c, keyframes: {} }
+          const next = { ...(c.keyframes ?? {}) }
+          delete next[prop]
+          return { ...c, keyframes: next }
+        }),
+      },
+    }))
+  },
+
+  setLut: (id, lutId, amount) => {
+    get().updateClip(
+      id,
+      {
+        lutId,
+        lutAmount: amount === undefined ? 1 : clamp(amount, 0, 1),
+      },
+      true,
+    )
+  },
+
+  setSpeedRamp: (id, points) => {
+    const clean = points
+      .filter((p) => Number.isFinite(p.t) && Number.isFinite(p.speed))
+      .map((p) => ({ t: clamp(p.t, 0, 1), speed: clamp(p.speed, 0.05, 16) }))
+      .sort((a, b) => a.t - b.t)
+    get().updateClip(id, { speedRamp: clean }, true)
+    get().notify(clean.length > 1 ? 'Hız eğrisi uygulandı' : 'Hız eğrisi kaldırıldı')
+  },
+
   deleteSelected: () => {
     const s = get()
     if (!s.selected.length) return
@@ -525,29 +634,93 @@ export const useEditor = create<EditorState>((set, get) => ({
   rippleDeleteSelected: () => {
     const s = get()
     if (!s.selected.length) return
+    const ids = new Set(s.selected)
+    const removed = s.project.clips.filter((c) => ids.has(c.id))
+    if (!removed.length) return
     get().pushHistory(true)
-    const removed = s.project.clips.filter((c) => s.selected.includes(c.id))
-    let clips = s.project.clips
-    const byTrack = new Map<string, Clip[]>()
+
+    // Her kanalda silinen aralıkların toplamını, kalan kliplerin başlangıcından düş.
+    // Böylece baştaki parça silinince ortadaki parça gerçekten en başa oturur.
+    const removedByTrack = new Map<string, Clip[]>()
     for (const r of removed) {
-      const arr = byTrack.get(r.trackId) ?? []
-      arr.push(r)
-      byTrack.set(r.trackId, arr)
+      const list = removedByTrack.get(r.trackId) ?? []
+      list.push(r)
+      removedByTrack.set(r.trackId, list)
     }
-    for (const [trackId, list] of byTrack) {
-      list.sort((a, b) => b.start - a.start)
-      for (const r of list) {
-        clips = clips
-          .filter((c) => c.id !== r.id)
-          .map((c) =>
-            c.trackId === trackId && c.start >= r.start + r.duration - 1e-6
-              ? { ...c, start: Math.max(0, c.start - r.duration) }
-              : c,
-          )
-      }
-    }
+
+    const clips = s.project.clips
+      .filter((c) => !ids.has(c.id))
+      .map((c) => {
+        const list = removedByTrack.get(c.trackId)
+        if (!list?.length) return c
+        let shift = 0
+        for (const r of list) {
+          if (r.start + r.duration <= c.start + 1e-6) shift += r.duration
+        }
+        return shift > 0 ? { ...c, start: Math.max(0, c.start - shift) } : c
+      })
+
     set({ project: { ...s.project, clips }, selected: [] })
     get().notify('Seçilenler silindi, boşluk kapatıldı')
+  },
+
+  shiftClips: (updates, record = false) => {
+    if (!updates.length) return
+    if (record) get().pushHistory(true)
+    const map = new Map(updates.map((u) => [u.id, Math.max(0, u.start)]))
+    set((s) => ({
+      project: {
+        ...s.project,
+        clips: s.project.clips.map((c) => (map.has(c.id) ? { ...c, start: map.get(c.id)! } : c)),
+      },
+    }))
+  },
+
+  detachAudio: (id) => {
+    const s = get()
+    const clip = s.project.clips.find((c) => c.id === id)
+    if (!clip || clip.type !== 'video' || !clip.assetId) {
+      get().notify('Ses yalnızca video kliplerden ayrılabilir')
+      return
+    }
+    const asset = s.assets.find((a) => a.id === clip.assetId)
+    if (!asset?.hasAudio) {
+      get().notify('Bu klipte ses yok')
+      return
+    }
+    const audioTrack = s.project.tracks.find((t) => t.type === 'audio' && !t.locked)
+    if (!audioTrack) {
+      get().notify('Boş ses kanalı bulunamadı')
+      return
+    }
+    get().pushHistory(true)
+    const audioClip: Clip = {
+      ...cloneClip(clip),
+      id: uid('clip'),
+      trackId: audioTrack.id,
+      type: 'audio',
+      name: `${clip.name} · ses`,
+      x: 0,
+      y: 0,
+      scale: 1,
+      rotation: 0,
+      opacity: 1,
+      effects: [],
+      keyframes: {},
+      mask: { ...DEFAULT_MASK },
+      transitionIn: { kind: 'none', duration: 0 },
+      transitionOut: { kind: 'none', duration: 0 },
+      fadeIn: 0,
+      fadeOut: 0,
+    }
+    set({
+      project: {
+        ...s.project,
+        clips: [...s.project.clips.map((c) => (c.id === id ? { ...c, volume: 0 } : c)), audioClip],
+      },
+      selected: [audioClip.id],
+    })
+    get().notify('Ses ayrıldı')
   },
 
   splitClipAt: (id, time) => {

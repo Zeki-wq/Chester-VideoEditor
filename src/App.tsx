@@ -127,8 +127,8 @@ export default function App() {
         case 'Delete':
         case 'Backspace':
           e.preventDefault()
-          if (e.shiftKey) st.rippleDeleteSelected()
-          else st.deleteSelected()
+          if (e.shiftKey) st.deleteSelected()
+          else st.rippleDeleteSelected()
           break
         case 'KeyS':
           e.preventDefault()
@@ -251,8 +251,20 @@ export default function App() {
               <kbd>Ctrl + C / Ctrl + V</kbd>
             </div>
             <div className="help-row">
-              <span>Ripple sil (boşluğu kapat)</span>
+              <span>Sil (boşluğu kapat)</span>
+              <kbd>Del</kbd>
+            </div>
+            <div className="help-row">
+              <span>Boşluk bırakarak sil</span>
               <kbd>Shift + Del</kbd>
+            </div>
+            <div className="help-row">
+              <span>Seçim kutusu</span>
+              <kbd>Boş alanda sürükle</kbd>
+            </div>
+            <div className="help-row">
+              <span>Klip menüsü</span>
+              <kbd>Sağ tık</kbd>
             </div>
             <div className="help-row">
               <span>Çoğalt</span>
@@ -308,17 +320,19 @@ export default function App() {
           </div>
         </div>
         <div className="help-tip">
-          <b>Jilet (C):</b> klip üzerine tıkladığın noktadan keser. <b>Seçim (V):</b> klipleri taşır, kenarlarından kırpar.
-          Klipleri sürükleyerek taşı, kenarlarından çekerek kırp. Aynı kanalda iki klibi üst üste bindirirsen otomatik
-          çapraz geçiş oluşur. Önizlemede seçili klibi fareyle sürükleyerek konumlandırabilirsin. TTF/OTF/WOFF font
-          dosyalarını veya efekt paketi JSON’unu pencereye sürükleyerek kütüphaneye ekleyebilirsin.
+          <b>Seçim (V):</b> klipleri taşır, kenarlarından kırpar. Boş alanda sürükleyerek seçim kutusu açabilir,
+          Shift ile seçime ekleyebilirsin. <b>Jilet (C):</b> klip üzerine tıkladığın noktadan keser. Silme işlemi
+          varsayılan olarak boşluğu kapatır; boşluk bırakmak için Shift + Del kullan. Birden fazla seçili klibi
+          birlikte sürükleyebilirsin. Kliplere sağ tıklayarak hızlı işlem menüsünü aç. Önizlemede seçili klibi
+          fareyle sürükleyerek konumlandırabilirsin. TTF/OTF/WOFF font dosyalarını veya efekt paketi JSON’unu
+          pencereye sürükleyerek kütüphaneye ekleyebilirsin.
         </div>
       </Modal>
 
       {toast ? <div className="toast">{toast.text}</div> : null}
       {dragging ? (
         <div className="drop-overlay">
-          <div className="drop-box">Videoyu bırak, kurguya ekle</div>
+          <div className="drop-box">Videoyu bırak, Chester’a ekle</div>
         </div>
       ) : null}
     </div>

@@ -135,7 +135,7 @@ export const TEXT_PRESETS: TextPreset[] = [
   },
   {
     label: 'Sosyal',
-    sample: '@kurgu',
+    sample: '@chester',
     props: {
       content: '@kullanici',
       fontSize: 52,

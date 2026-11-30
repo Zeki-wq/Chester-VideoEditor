@@ -1,4 +1,8 @@
 import type { Asset, Clip, ClipEffect, ChromaKey, Project, TextProps, Transition } from '../types'
+import { evaluateKeyframes } from './keyframes'
+import { applyMaskToCanvas } from './masks'
+import { applyLutToImageData, getLut } from './lutParser'
+import { evaluateSpeedAt, mapTimelineToSourceTime } from './speedRamp'
 import {
   filterCss,
   getFilter,
@@ -196,6 +200,12 @@ interface TransitionState {
   blur: number
   wipe: { dir: WipeDir; p: number } | null
   circle: number | null
+  flashColor: string | null
+  flashAmount: number
+  leak: number
+  glitch: number
+  luma: number
+  roll: number
 }
 
 function transitionProgress(t: Transition, local: number, duration: number): number {
@@ -263,6 +273,47 @@ function applyTransitionToState(state: TransitionState, kind: Transition['kind']
       state.scale *= 0.55 + 0.45 * p
       state.alpha *= p
       break
+    case 'dissolve':
+      state.alpha *= p
+      break
+    case 'whipLeft':
+      state.tx += -(1 - p) * w * 1.25
+      state.blur += (1 - p) * 18
+      state.alpha *= Math.min(1, p * 1.6)
+      break
+    case 'whipRight':
+      state.tx += (1 - p) * w * 1.25
+      state.blur += (1 - p) * 18
+      state.alpha *= Math.min(1, p * 1.6)
+      break
+    case 'flashWhite':
+    case 'flashBlack':
+      state.flashColor = kind === 'flashWhite' ? '#ffffff' : '#000000'
+      state.flashAmount = Math.max(state.flashAmount, 1 - p)
+      state.alpha *= p
+      break
+    case 'glitchCut':
+      state.glitch = Math.max(state.glitch, 1 - p)
+      state.alpha *= p
+      break
+    case 'lightLeak':
+      state.leak = Math.max(state.leak, 1 - p)
+      state.alpha *= p
+      break
+    case 'crossZoom':
+      state.scale *= 1 + (1 - p) * 0.85
+      state.blur += (1 - p) * 7
+      state.alpha *= p
+      break
+    case 'lumaFade':
+      state.luma = Math.max(state.luma, 1 - p)
+      state.alpha *= p * p
+      break
+    case 'filmRoll':
+      state.ty += (1 - p) * h * 0.24
+      state.rotation += (1 - p) * 9
+      state.alpha *= p
+      break
   }
 }
 
@@ -276,6 +327,12 @@ function transitionState(clip: Clip, local: number, w: number, h: number): Trans
     blur: 0,
     wipe: null,
     circle: null,
+    flashColor: null,
+    flashAmount: 0,
+    leak: 0,
+    glitch: 0,
+    luma: 0,
+    roll: 0,
   }
   applyTransitionToState(
     state,
@@ -738,7 +795,13 @@ export class Renderer {
 
     const local = time - clip.start
     const ts = transitionState(clip, local, W, H)
-    let alpha = clipAlpha(clip, siblings, time) * clip.opacity * ts.alpha
+    const kf = clip.keyframes
+    const kx = evaluateKeyframes(kf?.x, local, clip.x)
+    const ky = evaluateKeyframes(kf?.y, local, clip.y)
+    const kScale = evaluateKeyframes(kf?.scale, local, clip.scale)
+    const kRotation = evaluateKeyframes(kf?.rotation, local, clip.rotation)
+    const kOpacity = evaluateKeyframes(kf?.opacity, local, clip.opacity)
+    let alpha = clipAlpha(clip, siblings, time) * kOpacity * ts.alpha
 
     // Sarsıntı efektini kompozisyon aşamasında uygula.
     let shakeX = 0
@@ -767,21 +830,25 @@ export class Renderer {
     const fit = Math.min(W / srcW, H / srcH)
     const dw = srcW * fit
     const dh = srcH * fit
-    const cx = W / 2 + clip.x * W + ts.tx + shakeX
-    const cy = H / 2 + clip.y * H + ts.ty + shakeY
+    const cx = W / 2 + kx * W + ts.tx + shakeX
+    const cy = H / 2 + ky * H + ts.ty + shakeY
 
     const filter = buildFilter(clip, ts)
+    const shapeMask = clip.mask && clip.mask.shape !== 'none'
+    const lut = clip.lutId ? getLut(clip.lutId) : undefined
     const needsLayer =
       clip.chroma.enabled ||
       clip.effects.some((e) => e.enabled) ||
-      clip.adjust.sharpness > 0.001
+      clip.adjust.sharpness > 0.001 ||
+      !!shapeMask ||
+      !!lut
 
-    const totalScale = clip.scale * ts.scale
+    const totalScale = kScale * ts.scale
 
     ctx.save()
     ctx.globalAlpha = alpha
     ctx.translate(cx, cy)
-    if (clip.rotation || ts.rotation) ctx.rotate(((clip.rotation + ts.rotation) * Math.PI) / 180)
+    if (kRotation || ts.rotation) ctx.rotate(((kRotation + ts.rotation) * Math.PI) / 180)
     if (totalScale !== 1) ctx.scale(totalScale, totalScale)
     if (clip.flipH || clip.flipV) ctx.scale(clip.flipH ? -1 : 1, clip.flipV ? -1 : 1)
     applyClipMask(ctx, ts, dw, dh)
@@ -814,11 +881,65 @@ export class Renderer {
       if (clip.chroma.enabled) chromaKey(lctx, lw, lh, clip.chroma)
       pixelEffects(lctx, lw, lh, clip.effects)
       this.applyEffectOverlays(lctx, clip, lw, lh, time)
+      if (lut) {
+        try {
+          const image = lctx.getImageData(0, 0, lw, lh)
+          applyLutToImageData(image, lut, clip.lutAmount ?? 1)
+          lctx.putImageData(image, 0, 0)
+        } catch (err) {
+          // Canvas tainted (yerel dosya) ise LUT uygulanamaz; sessizce devam et.
+          console.warn('LUT uygulanamadı', err)
+        }
+      }
+      if (shapeMask && clip.mask) {
+        applyMaskToCanvas(lctx, this.layer, clip.mask, lw, lh)
+      }
       ctx.filter = 'none'
       ctx.drawImage(this.layer, -dw / 2, -dh / 2, dw, dh)
     }
 
     ctx.restore()
+
+    if (ts.flashColor && ts.flashAmount > 0.002) {
+      ctx.save()
+      ctx.globalAlpha = clamp(ts.flashAmount, 0, 1) * 0.92
+      ctx.fillStyle = ts.flashColor
+      ctx.fillRect(0, 0, W, H)
+      ctx.restore()
+    }
+    if (ts.leak > 0.002) {
+      ctx.save()
+      ctx.globalCompositeOperation = 'screen'
+      ctx.globalAlpha = clamp(ts.leak, 0, 1) * 0.65
+      const g = ctx.createRadialGradient(W * 0.82, H * 0.12, 0, W * 0.82, H * 0.12, Math.hypot(W, H) * 0.7)
+      g.addColorStop(0, 'rgba(255,214,140,0.95)')
+      g.addColorStop(0.45, 'rgba(255,138,76,0.55)')
+      g.addColorStop(1, 'rgba(255,80,40,0)')
+      ctx.fillStyle = g
+      ctx.fillRect(0, 0, W, H)
+      ctx.restore()
+    }
+    if (ts.glitch > 0.002) {
+      const rnd = seeded(Math.floor(time * 20) + 31)
+      const cw = this.canvas.width
+      const ch = this.canvas.height
+      ctx.save()
+      for (let i = 0; i < 8; i++) {
+        const y = rnd() * H
+        const hh = Math.max(2, rnd() * H * 0.05)
+        const dx = (rnd() - 0.5) * W * 0.1 * ts.glitch
+        ctx.globalAlpha = 0.55 * ts.glitch
+        ctx.drawImage(this.canvas, 0, (y / H) * ch, cw, (hh / H) * ch, dx, y, W, hh)
+      }
+      ctx.restore()
+    }
+    if (ts.luma > 0.002) {
+      ctx.save()
+      ctx.globalAlpha = clamp(ts.luma, 0, 1)
+      ctx.fillStyle = '#000000'
+      ctx.fillRect(0, 0, W, H)
+      ctx.restore()
+    }
   }
 
   private applyEffectOverlays(
@@ -1010,13 +1131,17 @@ export class Renderer {
 
     ctx.save()
     ctx.globalAlpha = alpha * anim.alpha
-    const cx = W / 2 + clip.x * W + ts.tx + anim.tx
-    const cy = H / 2 + clip.y * H + ts.ty + anim.ty
+    const txX = evaluateKeyframes(clip.keyframes?.x, local, clip.x)
+    const txY = evaluateKeyframes(clip.keyframes?.y, local, clip.y)
+    const txScale = evaluateKeyframes(clip.keyframes?.scale, local, clip.scale)
+    const txRotation = evaluateKeyframes(clip.keyframes?.rotation, local, clip.rotation)
+    const cx = W / 2 + txX * W + ts.tx + anim.tx
+    const cy = H / 2 + txY * H + ts.ty + anim.ty
     ctx.translate(cx, cy)
-    if (clip.rotation || ts.rotation || anim.rotation) {
-      ctx.rotate(((clip.rotation + ts.rotation + anim.rotation) * Math.PI) / 180)
+    if (txRotation || ts.rotation || anim.rotation) {
+      ctx.rotate(((txRotation + ts.rotation + anim.rotation) * Math.PI) / 180)
     }
-    const totalScale = clip.scale * ts.scale * anim.scale
+    const totalScale = txScale * ts.scale * anim.scale
     if (totalScale !== 1) ctx.scale(totalScale, totalScale)
     if (clip.flipH || clip.flipV) ctx.scale(clip.flipH ? -1 : 1, clip.flipV ? -1 : 1)
     applyClipMask(ctx, ts, W / Math.max(0.01, totalScale), H / Math.max(0.01, totalScale))
@@ -1079,10 +1204,34 @@ export class Renderer {
     }
 
     const wave = tx.animation === 'wave' || tx.animationOut === 'wave'
+    const karaoke = tx.karaoke && tx.content.trim().length > 0
     for (let i = 0; i < lines.length; i++) {
       const y = -totalH / 2 + lineH / 2 + i * lineH
       if (wave) {
         drawWaveLine(ctx, lines[i], y, tx, fill, local, i)
+        continue
+      }
+      if (karaoke) {
+        const parts = lines[i].split(/(\s+)/).filter(Boolean)
+        const progress = clamp(local / Math.max(0.4, clip.duration), 0, 1)
+        const activeIndex = Math.floor(progress * parts.length)
+        let x = blockX
+        const prevAlign: CanvasTextAlign = ctx.textAlign
+        ctx.textAlign = 'left'
+        for (let p = 0; p < parts.length; p++) {
+          const part = parts[p]
+          const w = ctx.measureText(part).width
+          if (tx.strokeWidth > 0) {
+            ctx.lineWidth = tx.strokeWidth
+            ctx.strokeStyle = tx.strokeColor
+            ctx.lineJoin = 'round'
+            ctx.strokeText(part, x, y)
+          }
+          ctx.fillStyle = p <= activeIndex ? tx.karaokeColor : fill
+          ctx.fillText(part, x, y)
+          x += w
+        }
+        ctx.textAlign = prevAlign
         continue
       }
       if (tx.strokeWidth > 0) {
@@ -1204,6 +1353,24 @@ export function activeVideoClips(project: Project, time: number): Array<{ clip: 
   return out
 }
 
+/** Klip içi zamanı (hız eğrisi dahil) kaynak video zamanına çevirir. */
+export function sourceTimeAt(clip: Clip, time: number): number {
+  const local = clamp(time - clip.start, 0, clip.duration)
+  if (clip.speedRamp && clip.speedRamp.length > 1) {
+    return clip.inPoint + mapTimelineToSourceTime(clip.speedRamp, local, clip.duration)
+  }
+  return clip.inPoint + local * clip.speed
+}
+
+/** Verilen anda geçerli oynatma hızı. */
+export function playbackRateAt(clip: Clip, time: number): number {
+  if (clip.speedRamp && clip.speedRamp.length > 1) {
+    const p = clamp((time - clip.start) / Math.max(0.001, clip.duration), 0, 1)
+    return clamp(evaluateSpeedAt(clip.speedRamp, p), 0.0625, 16)
+  }
+  return clamp(clip.speed, 0.0625, 16)
+}
+
 export async function syncMediaAt(
   media: MediaStore,
   project: Project,
@@ -1223,7 +1390,7 @@ export async function syncMediaAt(
     if (!active) continue
     used.add(asset.id)
     if (!v.paused) v.pause()
-    const src = clip.inPoint + (time - clip.start) * clip.speed
+    const src = sourceTimeAt(clip, time)
     jobs.push(seekVideo(v, src))
   }
   media.pauseInactive(used)
@@ -1246,8 +1413,8 @@ export function playMediaAt(
     if (!v) continue
     if (time < clip.start || time >= clip.start + clip.duration) continue
     used.add(asset.id)
-    const src = clip.inPoint + (time - clip.start) * clip.speed
-    v.playbackRate = Math.max(0.0625, Math.min(16, clip.speed))
+    const src = sourceTimeAt(clip, time)
+    v.playbackRate = playbackRateAt(clip, time)
     if (Math.abs(v.currentTime - src) > 0.28) {
       try {
         v.currentTime = src

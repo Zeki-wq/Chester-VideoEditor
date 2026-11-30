@@ -1,9 +1,19 @@
 ﻿node_modules/
 release/
 dist/
-build/
+build/*
+!build/icon.png
+!build/icon.ico
 *.exe
 *.mp4
 *.mov
 *.rar
 *.zip
+
+# yerel çalışma kopyaları / tasarım kaynakları
+Edit-Uygulamasi/
+Edituygulamasi/
+Kurgu-Pro-Desktop/
+Kurgu-Pro-Desktop.zip
+unslop/
+Yeni klasör/

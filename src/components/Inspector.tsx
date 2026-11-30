@@ -1,13 +1,16 @@
 import {
   Crop,
+  Diamond,
   FlipHorizontal2,
   FlipVertical2,
+  Gauge,
   Plus,
   RotateCcw,
   SlidersHorizontal,
   Sparkles,
   Trash2,
   VolumeX,
+  Wand2,
 } from 'lucide-react'
 import { useEditor } from '../store'
 import { projectDuration, type Clip, type TextAnimation, type TransitionKind } from '../types'
@@ -15,6 +18,9 @@ import { formatTime } from '../lib/time'
 import { EFFECT_MAP, getFilter } from '../lib/effects'
 import { useLibrary } from '../lib/library'
 import { fontOptions } from '../lib/fonts'
+import { DEFAULT_MASK, type MaskShape } from '../lib/masks'
+import { SPEED_RAMP_PRESETS, type SpeedPoint } from '../lib/speedRamp'
+import type { KeyframeProperty } from '../lib/keyframes'
 import { Button, ColorField, IconButton, NumberField, Section, Segmented, Slider, Toggle } from './ui'
 
 const TRANSITION_OPTIONS: Array<{ value: TransitionKind; label: string }> = [
@@ -33,7 +39,39 @@ const TRANSITION_OPTIONS: Array<{ value: TransitionKind; label: string }> = [
   { value: 'blur', label: 'Bulanık' },
   { value: 'circle', label: 'Daire' },
   { value: 'spin', label: 'Dönüş' },
+  { value: 'dissolve', label: 'Çözülme' },
+  { value: 'whipLeft', label: 'Whip Sol' },
+  { value: 'whipRight', label: 'Whip Sağ' },
+  { value: 'flashWhite', label: 'Beyaz Flaş' },
+  { value: 'flashBlack', label: 'Siyah Flaş' },
+  { value: 'glitchCut', label: 'Glitch Kesme' },
+  { value: 'lightLeak', label: 'Işık Sızıntısı' },
+  { value: 'crossZoom', label: 'Cross Zoom' },
+  { value: 'lumaFade', label: 'Luma Kararma' },
+  { value: 'filmRoll', label: 'Film Şeridi' },
 ]
+
+const KEYFRAME_PROPS: Array<{ prop: KeyframeProperty; label: string; get: (c: Clip) => number }> = [
+  { prop: 'x', label: 'Yatay konum', get: (c) => c.x },
+  { prop: 'y', label: 'Dikey konum', get: (c) => c.y },
+  { prop: 'scale', label: 'Ölçek', get: (c) => c.scale },
+  { prop: 'rotation', label: 'Döndürme', get: (c) => c.rotation },
+  { prop: 'opacity', label: 'Opaklık', get: (c) => c.opacity },
+]
+
+const MASK_SHAPES: Array<{ value: MaskShape; label: string }> = [
+  { value: 'none', label: 'Yok' },
+  { value: 'circle', label: 'Daire / Elips' },
+  { value: 'rectangle', label: 'Dikdörtgen' },
+  { value: 'linear', label: 'Doğrusal (üst/alt)' },
+  { value: 'split', label: 'Bölünmüş şerit' },
+  { value: 'star', label: 'Yıldız' },
+]
+
+function sameRamp(a: SpeedPoint[] | undefined, b: SpeedPoint[]): boolean {
+  if (!a || a.length !== b.length) return false
+  return a.every((p, i) => Math.abs(p.t - b[i].t) < 1e-4 && Math.abs(p.speed - b[i].speed) < 1e-4)
+}
 
 const TEXT_ANIMATIONS: Array<{ value: TextAnimation; label: string }> = [
   { value: 'none', label: 'Yok' },
@@ -79,7 +117,14 @@ function ClipInspector({ clip }: { clip: Clip }) {
   const updateChroma = useEditor((s) => s.updateChroma)
   const updateEffect = useEditor((s) => s.updateEffect)
   const setSpeed = useEditor((s) => s.setSpeed)
+  const playhead = useEditor((s) => s.playhead)
+  const updateMask = useEditor((s) => s.updateMask)
+  const setKeyframe = useEditor((s) => s.setKeyframe)
+  const clearKeyframes = useEditor((s) => s.clearKeyframes)
+  const setLut = useEditor((s) => s.setLut)
+  const setSpeedRamp = useEditor((s) => s.setSpeedRamp)
   const fonts = useLibrary((s) => s.fonts)
+  const luts = useLibrary((s) => s.luts)
   const asset = clip.assetId ? assets.find((a) => a.id === clip.assetId) : undefined
   const text = clip.text
   const isVisual = clip.type === 'video' || clip.type === 'image' || clip.type === 'text'
@@ -153,6 +198,36 @@ function ClipInspector({ clip }: { clip: Clip }) {
           </>
         ) : null}
       </Section>
+
+      {clip.type === 'video' || clip.type === 'audio' ? (
+        <Section title="Hız Eğrisi" right={<Gauge size={14} />}>
+          <div className="speed-chips">
+            <button
+              type="button"
+              className={!clip.speedRamp || clip.speedRamp.length < 2 ? 'active' : ''}
+              onClick={() => setSpeedRamp(clip.id, [])}
+            >
+              Sabit
+            </button>
+            {SPEED_RAMP_PRESETS.filter((p) => p.id !== 'linear').map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                title={p.description}
+                className={sameRamp(clip.speedRamp, p.points) ? 'active' : ''}
+                onClick={() => setSpeedRamp(clip.id, p.points)}
+              >
+                {p.name}
+              </button>
+            ))}
+          </div>
+          <p className="micro-hint">
+            {clip.speedRamp && clip.speedRamp.length > 1
+              ? 'Hız eğrisi aktif: klip süresi korunur, kaynak video eğriye göre hızlanıp yavaşlar.'
+              : 'CapCut tarzı hız eğrisi seç; montaj, hero, bullet ve flaş geçişleri hazır.'}
+          </p>
+        </Section>
+      ) : null}
 
       {isVisual ? (
         <Section title="Dönüşüm">
@@ -311,6 +386,135 @@ function ClipInspector({ clip }: { clip: Clip }) {
         </Section>
       ) : null}
 
+      {isVisual ? (
+        <Section title="Keyframe Animasyonu" right={<Diamond size={14} />}>
+          <div className="keyframe-rows">
+            {KEYFRAME_PROPS.map((p) => {
+              const frames = clip.keyframes?.[p.prop] ?? []
+              return (
+                <div key={p.prop} className="keyframe-row">
+                  <span>{p.label}</span>
+                  <em>{frames.length ? `${frames.length} kare` : '—'}</em>
+                  <button
+                    type="button"
+                    title={`${p.label} için imleçte keyframe ekle`}
+                    onClick={() => setKeyframe(clip.id, p.prop, playhead, p.get(clip))}
+                  >
+                    <Diamond size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    title={`${p.label} keyframe'lerini temizle`}
+                    disabled={!frames.length}
+                    onClick={() => clearKeyframes(clip.id, p.prop)}
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+          <div className="mini-actions">
+            <button type="button" className="panel-action" onClick={() => clearKeyframes(clip.id)}>
+              <Trash2 size={12} /> Tüm keyframe'leri temizle
+            </button>
+          </div>
+          <p className="micro-hint">
+            İmleci klip üzerinde konumlandırıp elmasa bas. Değerler yumuşak interpolasyonla animasyonlanır.
+          </p>
+        </Section>
+      ) : null}
+
+      {isVisual ? (
+        <Section title="Maske" right={<Crop size={14} />}>
+          <label className="select-field">
+            <span>Şekil</span>
+            <select
+              value={clip.mask?.shape ?? 'none'}
+              onChange={(e) => updateMask(clip.id, { shape: e.target.value as MaskShape })}
+            >
+              {MASK_SHAPES.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {(clip.mask?.shape ?? 'none') !== 'none' ? (
+            <>
+              <Slider
+                label="Yatay merkez"
+                value={clip.mask?.x ?? 0.5}
+                min={0}
+                max={1}
+                step={0.005}
+                onChange={(v) => updateMask(clip.id, { x: v })}
+                format={(v) => `${Math.round(v * 100)}%`}
+              />
+              <Slider
+                label="Dikey merkez"
+                value={clip.mask?.y ?? 0.5}
+                min={0}
+                max={1}
+                step={0.005}
+                onChange={(v) => updateMask(clip.id, { y: v })}
+                format={(v) => `${Math.round(v * 100)}%`}
+              />
+              <Slider
+                label="Genişlik"
+                value={clip.mask?.width ?? 0.6}
+                min={0.05}
+                max={1.5}
+                step={0.005}
+                onChange={(v) => updateMask(clip.id, { width: v })}
+                format={(v) => `${Math.round(v * 100)}%`}
+              />
+              <Slider
+                label="Yükseklik"
+                value={clip.mask?.height ?? 0.6}
+                min={0.05}
+                max={1.5}
+                step={0.005}
+                onChange={(v) => updateMask(clip.id, { height: v })}
+                format={(v) => `${Math.round(v * 100)}%`}
+              />
+              <Slider
+                label="Döndürme"
+                value={clip.mask?.rotation ?? 0}
+                min={-180}
+                max={180}
+                step={1}
+                onChange={(v) => updateMask(clip.id, { rotation: v })}
+                format={(v) => `${Math.round(v)}°`}
+              />
+              <Slider
+                label="Kenar yumuşatma"
+                value={clip.mask?.feather ?? 0}
+                min={0}
+                max={60}
+                step={1}
+                onChange={(v) => updateMask(clip.id, { feather: v })}
+                format={(v) => `${Math.round(v)} px`}
+              />
+              <Slider
+                label="Köşe yuvarlaklığı"
+                value={clip.mask?.cornerRadius ?? DEFAULT_MASK.cornerRadius}
+                min={0}
+                max={100}
+                step={1}
+                onChange={(v) => updateMask(clip.id, { cornerRadius: v })}
+                format={(v) => `${Math.round(v)} px`}
+              />
+              <Toggle
+                label="Maskeyi ters çevir"
+                checked={clip.mask?.invert ?? false}
+                onChange={(v) => updateMask(clip.id, { invert: v })}
+              />
+            </>
+          ) : null}
+        </Section>
+      ) : null}
+
       {clip.type !== 'text' && clip.type !== 'audio' ? (
         <Section title="Renk Ayarları">
           <Slider
@@ -411,6 +615,41 @@ function ClipInspector({ clip }: { clip: Clip }) {
           >
             <RotateCcw size={13} /> Ayarları sıfırla
           </Button>
+        </Section>
+      ) : null}
+
+      {clip.type !== 'text' && clip.type !== 'audio' ? (
+        <Section title="3D LUT" right={<Wand2 size={14} />}>
+          <label className="select-field">
+            <span>LUT dosyası</span>
+            <select
+              value={clip.lutId ?? ''}
+              onChange={(e) => setLut(clip.id, e.target.value || undefined, clip.lutAmount ?? 1)}
+            >
+              <option value="">Yok</option>
+              {luts.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          {clip.lutId ? (
+            <Slider
+              label="LUT yoğunluğu"
+              value={clip.lutAmount ?? 1}
+              min={0}
+              max={1}
+              step={0.01}
+              onChange={(v) => setLut(clip.id, clip.lutId, v)}
+              format={(v) => `${Math.round(v * 100)}%`}
+            />
+          ) : null}
+          {!luts.length ? (
+            <p className="micro-hint">Kitaplık sekmesinden Adobe/Premiere uyumlu .cube LUT yükle.</p>
+          ) : (
+            <p className="micro-hint">LUT, renk ayarlarından sonra uygulanır ve dışa aktarmaya dahil edilir.</p>
+          )}
         </Section>
       ) : null}
 
@@ -748,6 +987,18 @@ function ClipInspector({ clip }: { clip: Clip }) {
               onChange={(v) => updateText(clip.id, { gradientColor: v })}
             />
           ) : null}
+          <Toggle
+            label="Karaoke (kelime vurgusu)"
+            checked={text.karaoke}
+            onChange={(v) => updateText(clip.id, { karaoke: v })}
+          />
+          {text.karaoke ? (
+            <ColorField
+              label="Vurgu rengi"
+              value={text.karaokeColor}
+              onChange={(v) => updateText(clip.id, { karaokeColor: v })}
+            />
+          ) : null}
           <ColorField
             label="Arka plan"
             value={text.bgColor}
@@ -1065,11 +1316,11 @@ export function Inspector() {
               <Button onClick={() => useEditor.getState().addEffect('glow')}>Parlama</Button>
             </div>
           </Section>
-          <Button variant="danger" className="wide" onClick={() => useEditor.getState().deleteSelected()}>
-            Seçilenleri sil
-          </Button>
           <Button className="wide" onClick={() => useEditor.getState().rippleDeleteSelected()}>
-            Ripple sil (boşluğu kapat)
+            Sil — boşluğu kapat
+          </Button>
+          <Button variant="danger" className="wide" onClick={() => useEditor.getState().deleteSelected()}>
+            Sil — boşluk kalsın
           </Button>
         </div>
       ) : null}

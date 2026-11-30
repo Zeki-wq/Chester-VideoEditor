@@ -48,6 +48,16 @@ const TRANSITIONS: Array<{ kind: TransitionKind; label: string; hint: string }> 
   { kind: 'blur', label: 'Bulanık', hint: 'Bulanıktan netleşir' },
   { kind: 'circle', label: 'Daire', hint: 'Daire şeklinde açılır' },
   { kind: 'spin', label: 'Dönüş', hint: 'Dönerek gelir' },
+  { kind: 'dissolve', label: 'Çözülme', hint: 'Yumuşak film çözülmesi' },
+  { kind: 'whipLeft', label: 'Whip Sol', hint: 'Hızlı kamera savurma' },
+  { kind: 'whipRight', label: 'Whip Sağ', hint: 'Hızlı kamera savurma' },
+  { kind: 'flashWhite', label: 'Beyaz Flaş', hint: 'Parlak flaş patlaması' },
+  { kind: 'flashBlack', label: 'Siyah Flaş', hint: 'Karanlık flaş' },
+  { kind: 'glitchCut', label: 'Glitch Kesme', hint: 'Dijital bozulma' },
+  { kind: 'lightLeak', label: 'Işık Sızıntısı', hint: 'Sıcak film ışığı' },
+  { kind: 'crossZoom', label: 'Cross Zoom', hint: 'Çapraz zoom geçişi' },
+  { kind: 'lumaFade', label: 'Luma Kararma', hint: 'Parlaklıkla kararma' },
+  { kind: 'filmRoll', label: 'Film Şeridi', hint: 'Film makarası etkisi' },
 ]
 
 const TEXT_ANIMATIONS: Array<{ id: TextAnimation; label: string }> = [
@@ -134,6 +144,7 @@ export function MediaPanel() {
   const project = useEditor((s) => s.project)
   const customFilters = useLibrary((s) => s.customFilters)
   const fonts = useLibrary((s) => s.fonts)
+  const luts = useLibrary((s) => s.luts)
   const [dragOver, setDragOver] = useState(false)
   const [assetQuery, setAssetQuery] = useState('')
   const [fxMode, setFxMode] = useState<'filters' | 'effects'>('filters')
@@ -144,6 +155,7 @@ export function MediaPanel() {
   const inputRef = useRef<HTMLInputElement>(null)
   const fontInputRef = useRef<HTMLInputElement>(null)
   const packInputRef = useRef<HTMLInputElement>(null)
+  const lutInputRef = useRef<HTMLInputElement>(null)
 
   const selectedClip =
     selected.length === 1 ? project.clips.find((c) => c.id === selected[0]) : undefined
@@ -202,7 +214,7 @@ export function MediaPanel() {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = 'kurgu-ornek-efekt-paketi.json'
+    a.download = 'chester-ornek-efekt-paketi.json'
     a.click()
     setTimeout(() => URL.revokeObjectURL(url), 2000)
   }
@@ -693,7 +705,7 @@ export function MediaPanel() {
                   </span>
                   <div>
                     <strong>{f.name}</strong>
-                    <em style={{ fontFamily: `"${f.family}", sans-serif` }}>Kurgu · 0123</em>
+                    <em style={{ fontFamily: `"${f.family}", sans-serif` }}>Chester · 0123</em>
                   </div>
                   <button
                     type="button"
@@ -740,9 +752,57 @@ export function MediaPanel() {
             )}
           </div>
 
+          <div className="panel-subhead" style={{ marginTop: 6 }}>
+            <span>3D LUT (.cube)</span>
+            <span className="count">{luts.length}</span>
+          </div>
+          <div className="library-actions">
+            <button type="button" className="panel-action" onClick={() => lutInputRef.current?.click()}>
+              <Palette size={13} /> LUT yükle (.cube)
+            </button>
+            <input
+              ref={lutInputRef}
+              type="file"
+              accept=".cube"
+              style={{ display: 'none' }}
+              onChange={async (e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (!file) return
+                try {
+                  const text = await file.text()
+                  const lut = useLibrary.getState().importLut(text, file.name)
+                  useEditor.getState().notify(`${lut.title} LUT'u yüklendi`)
+                } catch (err) {
+                  useEditor.getState().notify(err instanceof Error ? err.message : 'LUT yüklenemedi')
+                }
+              }}
+            />
+          </div>
+          <div className="custom-filter-list">
+            {luts.length === 0 ? (
+              <div className="empty-hint-inline">
+                Adobe/Premiere/DaVinci uyumlu .cube dosyası yükle. Seçili klibe Denetçi → LUT bölümünden uygula.
+              </div>
+            ) : (
+              luts.map((l) => (
+                <div key={l.id} className="custom-filter-row">
+                  <span className="filter-swatch small" style={{ background: 'linear-gradient(135deg,#f59e0b,#7c3aed)' }} />
+                  <div>
+                    <strong>{l.title}</strong>
+                    <em>{l.size}³ LUT</em>
+                  </div>
+                  <button type="button" title="LUT'u kaldır" onClick={() => useLibrary.getState().removeLut(l.id)}>
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+
           <div className="help-tip small-tip">
-            <b>İpucu:</b> Font veya JSON efekt paketini doğrudan uygulama penceresine sürükleyebilirsin. Efekt
-            paketleri renk filtresi olarak “Efektler → Renk” sekmesinde görünür.
+            <b>İpucu:</b> Font, JSON efekt paketi veya .cube LUT dosyasını doğrudan uygulama penceresine
+            sürükleyebilirsin. Efekt paketleri “Efektler → Renk” sekmesinde görünür.
           </div>
         </div>
       ) : null}
