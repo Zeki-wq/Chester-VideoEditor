@@ -28,6 +28,14 @@ export type OverlayKind =
   | 'cinemaScope'
   | 'anamorphic'
   | 'letterbox'
+  | 'bokeh'
+  | 'bokehWarm'
+  | 'dust'
+  | 'scratches'
+  | 'vhsStatic'
+  | 'filmBurnGlow'
+  | 'nightBlue'
+  | 'dreamGlow'
 
 export interface FilterDef {
   id: FilterId
@@ -955,6 +963,200 @@ export const FILTERS: FilterDef[] = [
     overlay: 'vignette',
     swatch: 'linear-gradient(135deg,#1e293b,#fbbf24,#0ea5e9)',
   },
+
+  /* ── SPUNKRAM / ATOM DEMO PAKETİ ── */
+  {
+    id: 'atomCinematic',
+    name: 'ATOM Sinematik',
+    pack: 'Spunkram',
+    params: F({ brightness: 0.97, contrast: 1.24, saturate: 0.92, hue: -6 }),
+    overlay: 'bokehWarm',
+    swatch: 'linear-gradient(135deg,#1e293b,#f59e0b)',
+  },
+  {
+    id: 'atomTeal',
+    name: 'ATOM Teal',
+    pack: 'Spunkram',
+    params: F({ brightness: 1.0, contrast: 1.18, saturate: 1.16, hue: -14 }),
+    overlay: 'teal',
+    swatch: 'linear-gradient(135deg,#0e7490,#f97316)',
+  },
+  {
+    id: 'atomBokeh',
+    name: 'ATOM Bokeh',
+    pack: 'Spunkram',
+    params: F({ brightness: 1.04, contrast: 1.08, saturate: 1.1, hue: -4 }),
+    overlay: 'bokeh',
+    swatch: 'linear-gradient(135deg,#93c5fd,#1d4ed8)',
+  },
+  {
+    id: 'atomBokehWarm',
+    name: 'ATOM Bokeh Sıcak',
+    pack: 'Spunkram',
+    params: F({ brightness: 1.06, contrast: 1.05, saturate: 1.18, hue: 8 }),
+    overlay: 'bokehWarm',
+    swatch: 'linear-gradient(135deg,#fde68a,#f97316)',
+  },
+  {
+    id: 'atomFilmBurn',
+    name: 'ATOM Film Yanığı',
+    pack: 'Spunkram',
+    params: F({ brightness: 0.98, contrast: 1.2, saturate: 1.12, hue: 5 }),
+    overlay: 'filmBurnGlow',
+    swatch: 'linear-gradient(135deg,#fbbf24,#b91c1c)',
+  },
+  {
+    id: 'atomDust',
+    name: 'ATOM Toz',
+    pack: 'Spunkram',
+    params: F({ brightness: 0.96, contrast: 1.12, saturate: 0.82, sepia: 0.18 }),
+    overlay: 'dust',
+    swatch: 'linear-gradient(135deg,#d6d3d1,#78716c)',
+  },
+  {
+    id: 'atomVHS',
+    name: 'ATOM VHS',
+    pack: 'Spunkram',
+    params: F({ brightness: 1.02, contrast: 1.16, saturate: 1.3, hue: -6 }),
+    overlay: 'vhsStatic',
+    swatch: 'linear-gradient(135deg,#22d3ee,#a855f7)',
+  },
+  {
+    id: 'atomBadTV',
+    name: 'ATOM Bozuk TV',
+    pack: 'Spunkram',
+    params: F({ brightness: 0.94, contrast: 1.3, saturate: 0.7, hue: 10 }),
+    overlay: 'grain',
+    swatch: 'linear-gradient(135deg,#64748b,#0f172a)',
+  },
+  {
+    id: 'atomGlitch',
+    name: 'ATOM Glitch',
+    pack: 'Spunkram',
+    params: F({ brightness: 1.04, contrast: 1.22, saturate: 1.4, hue: -22 }),
+    overlay: 'vignette',
+    swatch: 'linear-gradient(135deg,#f43f5e,#22d3ee)',
+  },
+  {
+    id: 'atomDigital',
+    name: 'ATOM Dijital',
+    pack: 'Spunkram',
+    params: F({ brightness: 1.0, contrast: 1.26, saturate: 1.2, hue: 18 }),
+    overlay: 'scratches',
+    swatch: 'linear-gradient(135deg,#818cf8,#22c55e)',
+  },
+  {
+    id: 'atomNoise',
+    name: 'ATOM Gürültü',
+    pack: 'Spunkram',
+    params: F({ brightness: 0.95, contrast: 1.34, saturate: 0.9, grayscale: 0.12 }),
+    overlay: 'grain',
+    swatch: 'linear-gradient(135deg,#9ca3af,#111827)',
+  },
+  {
+    id: 'atomIman',
+    name: 'ATOM Iman',
+    pack: 'Spunkram',
+    params: F({ brightness: 0.94, contrast: 1.28, saturate: 0.86, hue: -10 }),
+    overlay: 'nightBlue',
+    swatch: 'linear-gradient(135deg,#0f172a,#eab308)',
+  },
+  {
+    id: 'atomMoody',
+    name: 'ATOM Moody',
+    pack: 'Spunkram',
+    params: F({ brightness: 0.88, contrast: 1.3, saturate: 0.74, hue: -8 }),
+    overlay: 'vignette',
+    swatch: 'linear-gradient(135deg,#334155,#020617)',
+  },
+  {
+    id: 'atomCream',
+    name: 'ATOM Krem',
+    pack: 'Spunkram',
+    params: F({ brightness: 1.08, contrast: 0.94, saturate: 0.88, sepia: 0.16 }),
+    overlay: 'fade',
+    swatch: 'linear-gradient(135deg,#fef3c7,#d6b98c)',
+  },
+  {
+    id: 'atomFadedFilm',
+    name: 'ATOM Soluk Film',
+    pack: 'Spunkram',
+    params: F({ brightness: 1.05, contrast: 0.86, saturate: 0.72, sepia: 0.22, grayscale: 0.1 }),
+    overlay: 'film',
+    swatch: 'linear-gradient(135deg,#d6c7a1,#6b5b45)',
+  },
+  {
+    id: 'atomKodak',
+    name: 'ATOM Kodak',
+    pack: 'Spunkram',
+    params: F({ brightness: 1.02, contrast: 1.12, saturate: 1.18, hue: 4, sepia: 0.08 }),
+    overlay: 'warm',
+    swatch: 'linear-gradient(135deg,#fbbf24,#dc2626)',
+  },
+  {
+    id: 'atomFuji',
+    name: 'ATOM Fuji',
+    pack: 'Spunkram',
+    params: F({ brightness: 1.03, contrast: 1.1, saturate: 1.12, hue: -8 }),
+    overlay: 'cool',
+    swatch: 'linear-gradient(135deg,#34d399,#0ea5e9)',
+  },
+  {
+    id: 'atomNightCall',
+    name: 'ATOM Gece',
+    pack: 'Spunkram',
+    params: F({ brightness: 0.9, contrast: 1.24, saturate: 0.9, hue: -16 }),
+    overlay: 'nightBlue',
+    swatch: 'linear-gradient(135deg,#1e3a8a,#0f172a)',
+  },
+  {
+    id: 'atomStory',
+    name: 'ATOM Story',
+    pack: 'Spunkram',
+    params: F({ brightness: 1.06, contrast: 1.08, saturate: 1.24, hue: 6 }),
+    overlay: 'dreamGlow',
+    swatch: 'linear-gradient(135deg,#f472b6,#a78bfa)',
+  },
+  {
+    id: 'atomReels',
+    name: 'ATOM Reels',
+    pack: 'Spunkram',
+    params: F({ brightness: 1.08, contrast: 1.14, saturate: 1.36, hue: -4 }),
+    overlay: 'dreamGlow',
+    swatch: 'linear-gradient(135deg,#fb7185,#8b5cf6)',
+  },
+  {
+    id: 'atomTikTok',
+    name: 'ATOM TikTok',
+    pack: 'Spunkram',
+    params: F({ brightness: 1.05, contrast: 1.18, saturate: 1.42, hue: 12 }),
+    overlay: 'vignette',
+    swatch: 'linear-gradient(135deg,#22d3ee,#f472b6)',
+  },
+  {
+    id: 'atomYouTube',
+    name: 'ATOM YouTube',
+    pack: 'Spunkram',
+    params: F({ brightness: 1.02, contrast: 1.12, saturate: 1.22, hue: 3 }),
+    overlay: 'warm',
+    swatch: 'linear-gradient(135deg,#ef4444,#f97316)',
+  },
+  {
+    id: 'atomLuxury',
+    name: 'ATOM Lüks',
+    pack: 'Spunkram',
+    params: F({ brightness: 0.94, contrast: 1.22, saturate: 0.86, hue: -6 }),
+    overlay: 'film',
+    swatch: 'linear-gradient(135deg,#111827,#d4af37)',
+  },
+  {
+    id: 'atomSoftLight',
+    name: 'ATOM Yumuşak Işık',
+    pack: 'Spunkram',
+    params: F({ brightness: 1.12, contrast: 0.92, saturate: 1.06 }),
+    overlay: 'dreamGlow',
+    swatch: 'linear-gradient(135deg,#fef9c3,#bae6fd)',
+  },
 ]
 
 export const FILTER_MAP: Record<string, FilterDef> = Object.fromEntries(FILTERS.map((f) => [f.id, f]))
@@ -1146,6 +1348,66 @@ export function overlayStyle(
           return g
         },
         composite: 'source-over',
+      }
+    case 'bokeh':
+      return {
+        fill: (ctx, w, h) => {
+          const g = ctx.createRadialGradient(-w * 0.28, -h * 0.3, 0, -w * 0.28, -h * 0.3, Math.hypot(w, h) * 0.75)
+          g.addColorStop(0, `rgba(140,200,255,${(0.3 * t).toFixed(3)})`)
+          g.addColorStop(0.45, `rgba(90,140,255,${(0.12 * t).toFixed(3)})`)
+          g.addColorStop(1, 'rgba(0,0,0,0)')
+          return g
+        },
+        composite: 'screen',
+      }
+    case 'bokehWarm':
+      return {
+        fill: (ctx, w, h) => {
+          const g = ctx.createRadialGradient(w * 0.3, -h * 0.28, 0, w * 0.3, -h * 0.28, Math.hypot(w, h) * 0.78)
+          g.addColorStop(0, `rgba(255,214,150,${(0.34 * t).toFixed(3)})`)
+          g.addColorStop(0.5, `rgba(255,150,90,${(0.14 * t).toFixed(3)})`)
+          g.addColorStop(1, 'rgba(0,0,0,0)')
+          return g
+        },
+        composite: 'screen',
+      }
+    case 'dust':
+      return { fill: `rgba(255,246,220,${(0.05 * t).toFixed(3)})`, composite: 'overlay' }
+    case 'scratches':
+      return { fill: `rgba(255,255,255,${(0.04 * t).toFixed(3)})`, composite: 'overlay' }
+    case 'vhsStatic':
+      return { fill: `rgba(120,220,255,${(0.055 * t).toFixed(3)})`, composite: 'overlay' }
+    case 'filmBurnGlow':
+      return {
+        fill: (ctx, w, h) => {
+          const g = ctx.createRadialGradient(w * 0.5, h * 0.55, 0, w * 0.5, h * 0.55, Math.hypot(w, h) * 0.6)
+          g.addColorStop(0, `rgba(255,170,60,${(0.4 * t).toFixed(3)})`)
+          g.addColorStop(0.5, `rgba(255,90,30,${(0.2 * t).toFixed(3)})`)
+          g.addColorStop(1, 'rgba(0,0,0,0)')
+          return g
+        },
+        composite: 'screen',
+      }
+    case 'nightBlue':
+      return {
+        fill: (ctx, _w, h) => {
+          const g = ctx.createLinearGradient(0, -h / 2, 0, h / 2)
+          g.addColorStop(0, `rgba(30,60,140,${(0.3 * t).toFixed(3)})`)
+          g.addColorStop(1, `rgba(5,10,35,${(0.34 * t).toFixed(3)})`)
+          return g
+        },
+        composite: 'multiply',
+      }
+    case 'dreamGlow':
+      return {
+        fill: (ctx, w, h) => {
+          const g = ctx.createRadialGradient(0, 0, 0, 0, 0, Math.hypot(w, h) * 0.55)
+          g.addColorStop(0, `rgba(255,235,250,${(0.18 * t).toFixed(3)})`)
+          g.addColorStop(0.6, `rgba(190,220,255,${(0.1 * t).toFixed(3)})`)
+          g.addColorStop(1, 'rgba(0,0,0,0)')
+          return g
+        },
+        composite: 'screen',
       }
     default:
       return {
@@ -2305,6 +2567,139 @@ export const EFFECTS: EffectDef[] = [
       { key: 'amount', label: 'Miktar', min: 0, max: 1, step: 0.01, default: 0.5 },
       { key: 'edgeThickness', label: 'Kalınlık', min: 1, max: 5, step: 1, default: 2 },
       { key: 'edgeIntensity', label: 'Yoğunluk', min: 0, max: 1, step: 0.01, default: 0.5 },
+    ],
+  },
+
+  /* ── SPUNKRAM / ATOM EFEKTLERİ ── */
+  {
+    type: 'bokehOverlay',
+    name: 'Bokeh Overlay',
+    category: 'light',
+    description: 'Yumuşak bokeh ışık daireleri.',
+    params: [
+      { key: 'amount', label: 'Miktar', min: 0, max: 1, step: 0.01, default: 0.55 },
+      { key: 'count', label: 'Adet', min: 4, max: 60, step: 1, default: 18 },
+      { key: 'hue', label: 'Ton', min: 0, max: 360, step: 1, default: 205 },
+    ],
+  },
+  {
+    type: 'bokehWarm',
+    name: 'Sıcak Bokeh',
+    category: 'light',
+    description: 'Altın tonlu bokeh overlay.',
+    params: [
+      { key: 'amount', label: 'Miktar', min: 0, max: 1, step: 0.01, default: 0.5 },
+      { key: 'count', label: 'Adet', min: 4, max: 60, step: 1, default: 16 },
+      { key: 'hue', label: 'Ton', min: 0, max: 360, step: 1, default: 32 },
+    ],
+  },
+  {
+    type: 'dustOverlay',
+    name: 'Toz / Partikül',
+    category: 'light',
+    description: 'Havada uçuşan toz parçacıkları.',
+    params: [
+      { key: 'amount', label: 'Miktar', min: 0, max: 1, step: 0.01, default: 0.5 },
+      { key: 'count', label: 'Adet', min: 10, max: 300, step: 1, default: 80 },
+    ],
+  },
+  {
+    type: 'scratchesOverlay',
+    name: 'Film Çizikleri',
+    category: 'art',
+    description: 'Eski film çizikleri.',
+    params: [
+      { key: 'amount', label: 'Miktar', min: 0, max: 1, step: 0.01, default: 0.55 },
+      { key: 'count', label: 'Adet', min: 1, max: 30, step: 1, default: 5 },
+    ],
+  },
+  {
+    type: 'filmBurnEffect',
+    name: 'Film Yanığı',
+    category: 'light',
+    description: 'Sıcak film yanığı parlaması.',
+    params: [
+      { key: 'amount', label: 'Miktar', min: 0, max: 1, step: 0.01, default: 0.6 },
+      { key: 'intensity', label: 'Yoğunluk', min: 0, max: 1, step: 0.01, default: 0.8 },
+    ],
+  },
+  {
+    type: 'vhsStatic',
+    name: 'VHS Parazit',
+    category: 'art',
+    description: 'VHS kaset paraziti ve tarama.',
+    params: [
+      { key: 'amount', label: 'Miktar', min: 0, max: 1, step: 0.01, default: 0.5 },
+    ],
+  },
+  {
+    type: 'glitchBands',
+    name: 'Glitch Bantları',
+    category: 'distort',
+    description: 'Renkli glitch bantları.',
+    params: [
+      { key: 'amount', label: 'Miktar', min: 0, max: 1, step: 0.01, default: 0.6 },
+      { key: 'bands', label: 'Bant', min: 2, max: 24, step: 1, default: 8 },
+    ],
+  },
+  {
+    type: 'lightLeakBokeh',
+    name: 'Bokeh Işık Sızması',
+    category: 'light',
+    description: 'Işık sızması ve bokeh birleşimi.',
+    params: [
+      { key: 'amount', label: 'Miktar', min: 0, max: 1, step: 0.01, default: 0.55 },
+      { key: 'hue', label: 'Ton', min: 0, max: 360, step: 1, default: 38 },
+    ],
+  },
+  {
+    type: 'dreamBloom',
+    name: 'Rüya Parıltısı',
+    category: 'light',
+    description: 'Yumuşak rüya parıltısı ve partikül.',
+    params: [
+      { key: 'amount', label: 'Miktar', min: 0, max: 1, step: 0.01, default: 0.5 },
+      { key: 'radius', label: 'Yarıçap', min: 4, max: 60, step: 1, default: 26 },
+    ],
+  },
+  {
+    type: 'vhsChroma',
+    name: 'VHS Renk Kayması',
+    category: 'distort',
+    description: 'Kırmızı/mavi kanal kayması.',
+    params: [
+      { key: 'amount', label: 'Miktar', min: 0, max: 1, step: 0.01, default: 0.5 },
+      { key: 'offset', label: 'Kayma', min: 1, max: 16, step: 1, default: 4 },
+    ],
+  },
+  {
+    type: 'neonFrame',
+    name: 'Neon Çerçeve',
+    category: 'light',
+    description: 'Ekran kenarına neon çerçeve.',
+    params: [
+      { key: 'amount', label: 'Miktar', min: 0, max: 1, step: 0.01, default: 0.6 },
+      { key: 'thickness', label: 'Kalınlık', min: 1, max: 24, step: 1, default: 6 },
+      { key: 'color', label: 'Renk', min: 0, max: 0, step: 0, default: '#22d3ee', kind: 'color' },
+    ],
+  },
+  {
+    type: 'strobe',
+    name: 'Stroboskop',
+    category: 'light',
+    description: 'Hızlı ışık yanıp sönmesi.',
+    params: [
+      { key: 'amount', label: 'Miktar', min: 0, max: 1, step: 0.01, default: 0.5 },
+      { key: 'speed', label: 'Hız', min: 1, max: 20, step: 0.5, default: 8 },
+    ],
+  },
+  {
+    type: 'softFocus',
+    name: 'Yumuşak Odak',
+    category: 'blur',
+    description: 'Hafif bulanık, parlak odak.',
+    params: [
+      { key: 'amount', label: 'Miktar', min: 0, max: 1, step: 0.01, default: 0.3 },
     ],
   },
 ]

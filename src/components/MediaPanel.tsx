@@ -23,7 +23,7 @@ import {
   ZoomIn,
 } from 'lucide-react'
 import { useEditor } from '../store'
-import { importFromDialog, importFromFiles, bridge } from '../lib/media'
+import { importFromDialog, importFromFiles, bridge, buildAsset } from '../lib/media'
 import { allFilters, EFFECTS, EFFECT_CATEGORIES, EFFECT_MAP, type EffectCategory } from '../lib/effects'
 import { useLibrary } from '../lib/library'
 import { fontOptions } from '../lib/fonts'
@@ -33,6 +33,7 @@ import type { TextAnimation, TransitionKind } from '../types'
 import { Button, Slider } from './ui'
 
 import { TRANSITIONS, TRANSITION_CATEGORIES } from '../lib/transitions'
+import { SPUNKRAM_ASSETS, spunkramGroups, spunkramUrl } from '../lib/spunkram'
 
 const TEXT_ANIMATIONS: Array<{ id: TextAnimation; label: string; category: string }> = [
   { id: 'none', label: 'Yok', category: 'Temel' },
@@ -147,6 +148,28 @@ const TEXT_ANIMATIONS: Array<{ id: TextAnimation; label: string; category: strin
   { id: 'karaokeFade', label: 'Karaoke fade', category: 'Karaoke' },
   { id: 'karaokeScale', label: 'Karaoke ölçek', category: 'Karaoke' },
   { id: 'karaokeBounce', label: 'Karaoke zıpla', category: 'Karaoke' },
+
+  { id: 'calloutPop', label: 'Callout pop', category: 'Callout' },
+  { id: 'calloutSlide', label: 'Callout kay', category: 'Callout' },
+  { id: 'calloutLine', label: 'Callout çizgi', category: 'Callout' },
+  { id: 'lowerThirdSlide', label: 'Alt bant kay', category: 'Alt Bant' },
+  { id: 'socialPop', label: 'Sosyal pop', category: 'Sosyal' },
+  { id: 'subscribePop', label: 'Abone pop', category: 'Sosyal' },
+  { id: 'storyRise', label: 'Story yüksel', category: 'Story' },
+  { id: 'glitchText', label: 'Glitch yazı', category: 'Glitch' },
+  { id: 'glitchTextFast', label: 'Glitch hızlı', category: 'Glitch' },
+  { id: 'typeGlitchIn', label: 'Glitch gir', category: 'Glitch' },
+  { id: 'typeGlitchOut', label: 'Glitch çık', category: 'Glitch' },
+  { id: 'elasticSnap', label: 'Elastik snap', category: 'Elastik' },
+  { id: 'kineticStack', label: 'Kinetik yığın', category: 'Kinetik' },
+  { id: 'typographySplit', label: 'Tipografi böl', category: 'Kinetik' },
+  { id: 'titleReveal', label: 'Başlık aç', category: 'Başlık' },
+  { id: 'titleWipe', label: 'Başlık sil', category: 'Başlık' },
+  { id: 'bokehReveal', label: 'Bokeh belir', category: 'Bokeh' },
+  { id: 'burnIn', label: 'Yanarak gir', category: 'Film' },
+  { id: 'filmTitle', label: 'Film başlığı', category: 'Film' },
+  { id: 'stomp', label: 'Damga vur', category: 'Vurgu' },
+  { id: 'waveReveal', label: 'Dalga aç', category: 'Hareket' },
 ]
 
 function AssetRow({ id }: { id: string }) {
@@ -227,6 +250,7 @@ export function MediaPanel() {
   const [transitionSide, setTransitionSide] = useState<'in' | 'out' | 'both'>('both')
   const [transitionDuration, setTransitionDuration] = useState(0.6)
   const [transitionCategory, setTransitionCategory] = useState('all')
+  const [spunkramBusy, setSpunkramBusy] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
   const fontInputRef = useRef<HTMLInputElement>(null)
   const packInputRef = useRef<HTMLInputElement>(null)
@@ -256,6 +280,16 @@ export function MediaPanel() {
     return TRANSITIONS.filter((t) => t.category === transitionCategory)
   }, [transitionCategory])
 
+  const [textCategory, setTextCategory] = useState('all')
+  const textPresetCategories = useMemo(
+    () => Array.from(new Set(TEXT_PRESETS.map((p) => p.category ?? 'Genel'))),
+    [],
+  )
+  const visibleTextPresets = useMemo(() => {
+    if (textCategory === 'all') return TEXT_PRESETS
+    return TEXT_PRESETS.filter((p) => (p.category ?? 'Genel') === textCategory)
+  }, [textCategory])
+
   const visibleAssets = useMemo(() => {
     const q = assetQuery.trim().toLowerCase()
     if (!q) return assets
@@ -267,6 +301,29 @@ export function MediaPanel() {
     const imported = await importFromFiles(files)
     for (const asset of imported) useEditor.getState().addAsset(asset)
     if (!imported.length) useEditor.getState().notify('Dosyalar açılamadı')
+  }
+
+  const addSpunkram = async (id: string) => {
+    const item = SPUNKRAM_ASSETS.find((a) => a.id === id)
+    if (!item) return
+    setSpunkramBusy(id)
+    try {
+      const asset = await buildAsset({ name: item.name, url: spunkramUrl(item.file) })
+      useEditor.getState().addAsset(asset)
+      const state = useEditor.getState()
+      const clip = state.project.clips.at(-1)
+      if (clip && item.kind === 'video') {
+        state.updateClip(clip.id, { blendMode: 'screen', opacity: 0.85 }, false)
+      }
+      if (clip && item.kind === 'audio') {
+        state.updateClip(clip.id, { volume: 0.8 }, false)
+      }
+      state.notify(`${item.name} zaman çizelgesine eklendi`)
+    } catch {
+      useEditor.getState().notify(`${item.name} yüklenemedi`)
+    } finally {
+      setSpunkramBusy('')
+    }
   }
 
   const importFonts = async (files: File[]) => {
@@ -696,10 +753,29 @@ export function MediaPanel() {
             <span>Hazır Stiller</span>
             <Star size={13} />
           </div>
-          <div className="text-presets">
-            {TEXT_PRESETS.map((p) => (
+          <div className="transition-categories">
+            <button
+              type="button"
+              className={textCategory === 'all' ? 'active' : ''}
+              onClick={() => setTextCategory('all')}
+            >
+              Tümü <span className="tc-count">{TEXT_PRESETS.length}</span>
+            </button>
+            {textPresetCategories.map((c) => (
               <button
-                key={p.label}
+                key={c}
+                type="button"
+                className={textCategory === c ? 'active' : ''}
+                onClick={() => setTextCategory(c)}
+              >
+                {c} <span className="tc-count">{TEXT_PRESETS.filter((p) => (p.category ?? 'Genel') === c).length}</span>
+              </button>
+            ))}
+          </div>
+          <div className="text-presets">
+            {visibleTextPresets.map((p) => (
+              <button
+                key={`${p.category ?? 'Genel'}-${p.label}`}
                 type="button"
                 className="text-preset"
                 onClick={() => useEditor.getState().addTextClip(p.props)}
@@ -789,6 +865,40 @@ export function MediaPanel() {
       {tab === 'library' ? (
         <div className="panel-body">
           <div className="panel-subhead">
+            <span>Spunkram / ATOM Kütüphanesi</span>
+            <span className="count">{SPUNKRAM_ASSETS.length}</span>
+          </div>
+          <p className="panel-hint">
+            Demo paketten gömülen overlay videoları ve ses efektleri. Tıkla, zaman çizelgesine eklensin.
+          </p>
+          <div className="spunkram-groups">
+            {spunkramGroups().map((g) => (
+              <div key={g.group} className="spunkram-group">
+                <div className="spunkram-group-head">
+                  <span>{g.group}</span>
+                  <em>{g.items.length}</em>
+                </div>
+                <div className="spunkram-list">
+                  {g.items.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`spunkram-item ${item.kind}`}
+                      title={item.hint}
+                      disabled={spunkramBusy === item.id}
+                      onClick={() => void addSpunkram(item.id)}
+                    >
+                      {item.kind === 'audio' ? <Music size={13} /> : <Film size={13} />}
+                      <span>{item.name}</span>
+                      {spunkramBusy === item.id ? <Loader2 size={13} className="spin" /> : <Plus size={13} />}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="panel-subhead" style={{ marginTop: 6 }}>
             <span>Özel Fontlar</span>
             <span className="count">{fonts.length}</span>
           </div>

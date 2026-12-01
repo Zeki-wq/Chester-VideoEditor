@@ -1,9 +1,13 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron')
+const path = require('node:path')
+
+const bundleDir = path.join(__dirname, '..', 'dist')
 
 contextBridge.exposeInMainWorld('kurgu', {
   isDesktop: true,
   platform: process.platform,
   mediaUrl: (filePath) => 'kurgu-media://local/' + encodeURIComponent(filePath),
+  bundledMediaUrl: (rel) => 'kurgu-media://local/' + encodeURIComponent(path.join(bundleDir, rel)),
   pathForFile: (file) => {
     try {
       return webUtils.getPathForFile(file)

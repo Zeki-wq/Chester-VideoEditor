@@ -1472,6 +1472,186 @@ function applyTransitionToState(state: TransitionState, kind: Transition['kind']
     case 'paperFold':
       state.fold = { p, axis: 'y', dir: 1 }
       break
+
+    /* ── Spunkram / ATOM paketi ── */
+    case 'bokehDissolve':
+      state.alpha *= Math.min(1, p * 1.25)
+      state.blur = Math.max(state.blur, pInv * 10)
+      state.leak = Math.max(state.leak, pInv * 0.55)
+      break
+    case 'bokehBlur':
+      state.alpha *= Math.min(1, p * 1.4)
+      state.blur = Math.max(state.blur, pInv * 18)
+      state.scale *= 1 + pInv * 0.08
+      break
+    case 'bokehLeak':
+      state.alpha *= p
+      state.leak = Math.max(state.leak, pInv)
+      state.blur = Math.max(state.blur, pInv * 4)
+      break
+    case 'filmBurnSimple':
+      state.alpha *= Math.min(1, p * 1.15)
+      state.leak = Math.max(state.leak, pInv * 1.1)
+      state.flashColor = '#ff7a1a'
+      state.flashAmount = Math.max(state.flashAmount, pInv * 0.32)
+      break
+    case 'filmBurnHeavy':
+      state.alpha *= p
+      state.filmBurn = { p, intensity: pInv }
+      state.leak = Math.max(state.leak, pInv * 1.2)
+      state.scale *= 0.94 + 0.06 * p
+      break
+    case 'badTV':
+      state.alpha *= Math.min(1, p * 1.8)
+      state.glitch = Math.max(state.glitch, pInv)
+      state.blur = Math.max(state.blur, pInv * 2)
+      break
+    case 'digitalGlitch':
+      state.alpha *= p
+      state.glitch = Math.max(state.glitch, pInv * 1.15)
+      break
+    case 'noiseDisplace':
+      state.alpha *= Math.min(1, p * 1.5)
+      state.glitch = Math.max(state.glitch, pInv * 0.9)
+      state.displace = { p, amount: pInv * 26 }
+      break
+    case 'vhsGlitch':
+      state.alpha *= Math.min(1, p * 1.5)
+      state.glitch = Math.max(state.glitch, pInv * 0.8)
+      state.vhs = { p, noise: pInv }
+      break
+    case 'panHitLeft':
+      state.tx += -pInv * w * 1.15
+      state.blur = Math.max(state.blur, pInv * 16)
+      state.alpha *= Math.min(1, p * 1.7)
+      break
+    case 'panHitRight':
+      state.tx += pInv * w * 1.15
+      state.blur = Math.max(state.blur, pInv * 16)
+      state.alpha *= Math.min(1, p * 1.7)
+      break
+    case 'panHitUp':
+      state.ty += -pInv * h * 1.15
+      state.blur = Math.max(state.blur, pInv * 16)
+      state.alpha *= Math.min(1, p * 1.7)
+      break
+    case 'panHitDown':
+      state.ty += pInv * h * 1.15
+      state.blur = Math.max(state.blur, pInv * 16)
+      state.alpha *= Math.min(1, p * 1.7)
+      break
+    case 'panRollLeft':
+      state.tx += -pInv * w * 0.9
+      state.rotation += -pInv * 0.18
+      state.blur = Math.max(state.blur, pInv * 10)
+      state.alpha *= p
+      break
+    case 'panRollRight':
+      state.tx += pInv * w * 0.9
+      state.rotation += pInv * 0.18
+      state.blur = Math.max(state.blur, pInv * 10)
+      state.alpha *= p
+      break
+    case 'panRollUp':
+      state.ty += -pInv * h * 0.9
+      state.rotation += -pInv * 0.14
+      state.blur = Math.max(state.blur, pInv * 10)
+      state.alpha *= p
+      break
+    case 'panRollDown':
+      state.ty += pInv * h * 0.9
+      state.rotation += pInv * 0.14
+      state.blur = Math.max(state.blur, pInv * 10)
+      state.alpha *= p
+      break
+    case 'panWarpShortLeft':
+    case 'panWarpShortRight':
+    case 'panWarpShortUp':
+    case 'panWarpShortDown': {
+      if (kind.endsWith('Left')) state.tx += -pInv * w * 0.75
+      if (kind.endsWith('Right')) state.tx += pInv * w * 0.75
+      if (kind.endsWith('Up')) state.ty += -pInv * h * 0.75
+      if (kind.endsWith('Down')) state.ty += pInv * h * 0.75
+      state.blur = Math.max(state.blur, pInv * 9)
+      state.scale *= 1 + pInv * 0.08
+      state.alpha *= Math.min(1, p * 1.5)
+      break
+    }
+    case 'panWarpLongLeft':
+    case 'panWarpLongRight':
+    case 'panWarpLongUp':
+    case 'panWarpLongDown': {
+      if (kind.endsWith('Left')) state.tx += -pInv * w * 1.6
+      if (kind.endsWith('Right')) state.tx += pInv * w * 1.6
+      if (kind.endsWith('Up')) state.ty += -pInv * h * 1.6
+      if (kind.endsWith('Down')) state.ty += pInv * h * 1.6
+      state.blur = Math.max(state.blur, pInv * 20)
+      state.scale *= 1 + pInv * 0.18
+      state.alpha *= Math.min(1, p * 1.5)
+      break
+    }
+    case 'zoomBasicIn':
+      state.scale *= 0.35 + 0.65 * p
+      state.alpha *= Math.min(1, p * 1.6)
+      break
+    case 'zoomBasicOut':
+      state.scale *= 1.8 - 0.8 * p
+      state.alpha *= Math.min(1, p * 1.6)
+      break
+    case 'directionalHitLeft':
+      state.tx += -pInv * w * 0.35
+      state.scale *= 0.9 + 0.1 * p
+      state.alpha *= Math.min(1, p * 2)
+      break
+    case 'directionalHitRight':
+      state.tx += pInv * w * 0.35
+      state.scale *= 0.9 + 0.1 * p
+      state.alpha *= Math.min(1, p * 2)
+      break
+    case 'directionalHitUp':
+      state.ty += -pInv * h * 0.35
+      state.scale *= 0.9 + 0.1 * p
+      state.alpha *= Math.min(1, p * 2)
+      break
+    case 'directionalHitDown':
+      state.ty += pInv * h * 0.35
+      state.scale *= 0.9 + 0.1 * p
+      state.alpha *= Math.min(1, p * 2)
+      break
+    case 'opticHardIn':
+      state.scale *= 0.12 + 0.88 * p
+      state.blur = Math.max(state.blur, pInv * 26)
+      state.alpha *= Math.min(1, p * 1.4)
+      break
+    case 'opticHardOut':
+      state.scale *= 2.4 - 1.4 * p
+      state.blur = Math.max(state.blur, pInv * 26)
+      state.alpha *= Math.min(1, p * 1.4)
+      break
+    case 'opticLiteIn':
+      state.scale *= 0.6 + 0.4 * p
+      state.blur = Math.max(state.blur, pInv * 12)
+      state.alpha *= p
+      break
+    case 'opticLiteOut':
+      state.scale *= 1.5 - 0.5 * p
+      state.blur = Math.max(state.blur, pInv * 12)
+      state.alpha *= p
+      break
+    case 'calloutReveal':
+      state.tx += -pInv * w * 0.28
+      state.scale *= 0.86 + 0.14 * p
+      state.alpha *= Math.min(1, p * 1.8)
+      break
+    case 'lowerThirdSweep':
+      state.tx += -pInv * w * 0.5
+      state.wipe = { dir: 'left', p }
+      break
+    case 'socialSweep':
+      state.tx += pInv * w * 0.4
+      state.scale *= 0.9 + 0.1 * p
+      state.alpha *= Math.min(1, p * 1.8)
+      break
   }
 
   // Yalnızca gelişmiş alanları dolduran geçişler için görünür bir taban
@@ -2249,6 +2429,15 @@ function effectFilterCss(effects: ClipEffect[]): string {
         parts.push('contrast(1.35)')
         parts.push('saturate(1.2)')
         break
+      case 'softFocus': {
+        const amt = Number(effectParam(e, 'amount', 0.3))
+        parts.push(`blur(${(amt * 6).toFixed(2)}px)`)
+        parts.push(`brightness(${(1 + amt * 0.08).toFixed(3)})`)
+        break
+      }
+      case 'vhsChroma':
+        parts.push(`saturate(${(1 + Number(effectParam(e, 'amount', 0.5)) * 0.5).toFixed(3)})`)
+        break
     }
   }
   return parts.join(' ')
@@ -2376,6 +2565,175 @@ function paintGlow(ctx: CanvasRenderingContext2D, w: number, h: number, amount: 
     ctx.globalAlpha = clamp(amount * 0.35, 0, 1)
     ctx.fillStyle = color
     ctx.fillRect(0, 0, w, h)
+  }
+  ctx.restore()
+}
+
+function paintBokeh(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  amount: number,
+  count: number,
+  hue: number,
+  time: number,
+): void {
+  const n = Math.max(4, Math.round(count))
+  const rnd = seeded(Math.floor(time * 2) + 401)
+  ctx.save()
+  ctx.globalCompositeOperation = 'screen'
+  for (let i = 0; i < n; i++) {
+    const x = rnd() * w
+    const y = rnd() * h
+    const r = (0.03 + rnd() * 0.14) * Math.min(w, h)
+    const a = clamp(amount, 0, 1) * (0.06 + rnd() * 0.16)
+    const grd = ctx.createRadialGradient(x, y, 0, x, y, r)
+    grd.addColorStop(0, `hsla(${(hue + rnd() * 40) % 360}, 90%, 72%, ${a.toFixed(3)})`)
+    grd.addColorStop(0.55, `hsla(${(hue + 30 + rnd() * 40) % 360}, 85%, 62%, ${(a * 0.45).toFixed(3)})`)
+    grd.addColorStop(1, 'rgba(0,0,0,0)')
+    ctx.fillStyle = grd
+    ctx.beginPath()
+    ctx.arc(x, y, r, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.restore()
+}
+
+function paintDust(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  amount: number,
+  count: number,
+  time: number,
+): void {
+  const n = Math.max(10, Math.round(count))
+  const rnd = seeded(Math.floor(time * 18) + 733)
+  ctx.save()
+  ctx.globalCompositeOperation = 'screen'
+  for (let i = 0; i < n; i++) {
+    const x = rnd() * w
+    const y = rnd() * h
+    const r = 0.5 + rnd() * 2.4
+    ctx.globalAlpha = clamp(amount, 0, 1) * (0.08 + rnd() * 0.35)
+    ctx.fillStyle = rnd() > 0.7 ? '#fff7d6' : '#ffffff'
+    ctx.beginPath()
+    ctx.arc(x, y, r, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.restore()
+}
+
+function paintScratches(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  amount: number,
+  count: number,
+  time: number,
+): void {
+  const n = Math.max(2, Math.round(count))
+  const rnd = seeded(Math.floor(time * 12) + 191)
+  ctx.save()
+  ctx.globalCompositeOperation = 'screen'
+  for (let i = 0; i < n; i++) {
+    const x = rnd() * w
+    const alpha = clamp(amount, 0, 1) * (0.05 + rnd() * 0.22)
+    ctx.strokeStyle = `rgba(255,255,255,${alpha.toFixed(3)})`
+    ctx.lineWidth = 0.5 + rnd() * 1.6
+    ctx.beginPath()
+    const wobble = (rnd() - 0.5) * w * 0.02
+    ctx.moveTo(x, 0)
+    ctx.lineTo(x + wobble, h)
+    ctx.stroke()
+    if (rnd() > 0.6) {
+      ctx.strokeStyle = `rgba(255,240,200,${(alpha * 0.6).toFixed(3)})`
+      ctx.beginPath()
+      const x2 = rnd() * w
+      ctx.moveTo(x2, 0)
+      ctx.lineTo(x2 + (rnd() - 0.5) * 30, h)
+      ctx.stroke()
+    }
+  }
+  ctx.restore()
+}
+
+function paintFilmBurn(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  amount: number,
+  intensity: number,
+  time: number,
+): void {
+  const t = clamp(amount, 0, 1)
+  const rnd = seeded(Math.floor(time * 14) + 907)
+  ctx.save()
+  ctx.globalCompositeOperation = 'screen'
+  const g = ctx.createRadialGradient(w * 0.5, h * 0.5, 0, w * 0.5, h * 0.5, Math.hypot(w, h) * 0.62)
+  g.addColorStop(0, `rgba(255,242,200,${(t * intensity * 0.9).toFixed(3)})`)
+  g.addColorStop(0.4, `rgba(255,140,40,${(t * intensity * 0.5).toFixed(3)})`)
+  g.addColorStop(1, 'rgba(0,0,0,0)')
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, w, h)
+  for (let i = 0; i < 7; i++) {
+    const x = rnd() * w
+    const y = rnd() * h
+    const r = (0.02 + rnd() * 0.07) * Math.min(w, h)
+    const grd = ctx.createRadialGradient(x, y, 0, x, y, r)
+    grd.addColorStop(0, `rgba(255,220,120,${(t * intensity * 0.5).toFixed(3)})`)
+    grd.addColorStop(1, 'rgba(0,0,0,0)')
+    ctx.fillStyle = grd
+    ctx.beginPath()
+    ctx.arc(x, y, r, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.restore()
+}
+
+function paintVhsStatic(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  amount: number,
+  time: number,
+): void {
+  const t = clamp(amount, 0, 1)
+  const rnd = seeded(Math.floor(time * 20) + 311)
+  ctx.save()
+  for (let i = 0; i < 26; i++) {
+    const y = rnd() * h
+    const hh = 1 + rnd() * 4
+    ctx.globalAlpha = t * (0.03 + rnd() * 0.12)
+    ctx.fillStyle = rnd() > 0.5 ? '#ffffff' : '#22d3ee'
+    ctx.fillRect(0, y, w, hh)
+  }
+  ctx.globalCompositeOperation = 'screen'
+  ctx.globalAlpha = t * 0.16
+  ctx.fillStyle = '#66e0ff'
+  ctx.fillRect(0, 0, w, h)
+  ctx.restore()
+}
+
+function paintGlitchBands(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  amount: number,
+  bands: number,
+  time: number,
+): void {
+  const t = clamp(amount, 0, 1)
+  const rnd = seeded(Math.floor(time * 24) + 127)
+  const n = Math.max(3, Math.round(bands))
+  ctx.save()
+  for (let i = 0; i < n; i++) {
+    const y = rnd() * h
+    const hh = 2 + rnd() * h * 0.05
+    const x = (rnd() - 0.5) * w * 0.16 * t
+    ctx.globalAlpha = t * (0.2 + rnd() * 0.5)
+    ctx.fillStyle = rnd() > 0.5 ? '#ff2d95' : '#22d3ee'
+    ctx.fillRect(x, y, w, hh)
   }
   ctx.restore()
 }
@@ -2856,6 +3214,85 @@ export class Renderer {
           ctx.fillStyle = '#4be1ff'
           ctx.fillRect(0, h * 0.12, w, h * 0.06)
           ctx.restore()
+          break
+        }
+        case 'bokehOverlay':
+        case 'bokehWarm':
+          paintBokeh(
+            ctx,
+            w,
+            h,
+            amount,
+            Number(effectParam(e, 'count', 18)),
+            Number(effectParam(e, 'hue', e.type === 'bokehWarm' ? 32 : 205)),
+            time,
+          )
+          break
+        case 'dustOverlay':
+          paintDust(ctx, w, h, amount, Number(effectParam(e, 'count', 80)), time)
+          break
+        case 'scratchesOverlay':
+          paintScratches(ctx, w, h, amount, Number(effectParam(e, 'count', 5)), time)
+          break
+        case 'filmBurnEffect':
+          paintFilmBurn(
+            ctx,
+            w,
+            h,
+            amount,
+            Number(effectParam(e, 'intensity', 0.8)),
+            time,
+          )
+          break
+        case 'vhsStatic':
+          paintVhsStatic(ctx, w, h, amount, time)
+          paintScanlines(ctx, w, h, amount * 0.5, 4)
+          break
+        case 'glitchBands':
+          paintGlitchBands(ctx, w, h, amount, Number(effectParam(e, 'bands', 8)), time)
+          break
+        case 'lightLeakBokeh':
+          paintLightLeak(ctx, w, h, amount, Number(effectParam(e, 'hue', 38)))
+          paintBokeh(ctx, w, h, amount * 0.7, 14, Number(effectParam(e, 'hue', 210)), time)
+          break
+        case 'dreamBloom':
+          paintGlow(ctx, w, h, amount * 0.55, Number(effectParam(e, 'radius', 26)), '#ffe9f7')
+          paintDust(ctx, w, h, amount * 0.5, 40, time)
+          break
+        case 'vhsChroma': {
+          const offset = Math.max(1, Math.round(Number(effectParam(e, 'offset', 4)) * amount))
+          const tmp = this.copyToScratch(this.layer, w, h)
+          ctx.save()
+          ctx.globalCompositeOperation = 'lighter'
+          ctx.globalAlpha = 0.4
+          ctx.drawImage(this.scratch, -offset, 0, w, h)
+          ctx.globalAlpha = 0.3
+          ctx.drawImage(this.scratch, offset, 0, w, h)
+          ctx.restore()
+          break
+        }
+        case 'neonFrame': {
+          const thick = Math.max(2, Number(effectParam(e, 'thickness', 6)))
+          ctx.save()
+          ctx.globalCompositeOperation = 'screen'
+          ctx.strokeStyle = String(effectParam(e, 'color', '#22d3ee'))
+          ctx.globalAlpha = amount * 0.8
+          ctx.lineWidth = thick
+          ctx.strokeRect(thick / 2, thick / 2, w - thick, h - thick)
+          ctx.restore()
+          break
+        }
+        case 'strobe': {
+          const speed = Math.max(1, Number(effectParam(e, 'speed', 8)))
+          const flicker = 0.5 + 0.5 * Math.sin(time * speed * Math.PI * 2)
+          if (flicker > 0.6) {
+            ctx.save()
+            ctx.globalCompositeOperation = 'screen'
+            ctx.globalAlpha = amount * (flicker - 0.6) * 1.5
+            ctx.fillStyle = '#ffffff'
+            ctx.fillRect(0, 0, w, h)
+            ctx.restore()
+          }
           break
         }
         case 'pixelate':
@@ -3372,6 +3809,95 @@ function applyTextAnimation(
     case 'karaokeBounce':
       state.alpha *= p
       if (kind === 'karaokeScale' || kind === 'karaokePop') state.scale *= 0.92 + 0.08 * p
+      break
+    case 'calloutPop':
+      state.scale *= 0.55 + 0.45 * easeOutBack(p)
+      state.alpha *= Math.min(1, p * 2)
+      break
+    case 'calloutSlide':
+      state.tx += (1 - p) * fontSize * 2.4
+      state.alpha *= Math.min(1, p * 1.8)
+      break
+    case 'calloutLine':
+      state.ty += (1 - p) * fontSize * 0.7
+      state.scale *= 0.92 + 0.08 * p
+      state.alpha *= p
+      break
+    case 'lowerThirdSlide':
+      state.tx += -(1 - p) * fontSize * 3
+      state.alpha *= Math.min(1, p * 2)
+      break
+    case 'socialPop':
+      state.scale *= 0.3 + 0.7 * easeOutBack(p)
+      state.alpha *= Math.min(1, p * 2.2)
+      break
+    case 'subscribePop':
+      state.scale *= 0.55 + 0.45 * easeOutElastic(p)
+      state.rotation += (1 - p) * 0.12
+      state.alpha *= Math.min(1, p * 2)
+      break
+    case 'storyRise':
+      state.ty += (1 - p) * fontSize * 1.8
+      state.scale *= 0.9 + 0.1 * p
+      state.blur += (1 - p) * 6
+      state.alpha *= p
+      break
+    case 'glitchText':
+    case 'typeGlitchIn':
+      state.tx += Math.sin(p * Math.PI * 22) * fontSize * 0.08 * (1 - p)
+      state.blur += (1 - p) * 4
+      state.alpha *= Math.min(1, p * 1.8)
+      break
+    case 'glitchTextFast':
+    case 'typeGlitchOut':
+      state.tx += Math.sin(p * Math.PI * 40) * fontSize * 0.12 * (1 - p)
+      state.alpha *= Math.min(1, p * 2.4)
+      break
+    case 'elasticSnap':
+      state.scale *= 0.4 + 0.6 * easeOutElastic(p)
+      state.alpha *= Math.min(1, p * 2)
+      break
+    case 'kineticStack':
+      state.ty += (1 - p) * fontSize * 1.2
+      state.scale *= 0.8 + 0.2 * easeOutBack(p)
+      state.alpha *= p
+      break
+    case 'typographySplit':
+      state.tx += (1 - p) * fontSize * 1.6
+      state.scale *= 0.94 + 0.06 * p
+      state.alpha *= p
+      break
+    case 'titleReveal':
+      state.scale *= 0.7 + 0.3 * easeOutBack(p)
+      state.alpha *= Math.min(1, p * 1.6)
+      break
+    case 'titleWipe':
+      state.tx += -(1 - p) * fontSize * 2.8
+      state.alpha *= Math.min(1, p * 1.5)
+      break
+    case 'bokehReveal':
+      state.blur += (1 - p) * 14
+      state.scale *= 0.9 + 0.1 * p
+      state.alpha *= p
+      break
+    case 'burnIn':
+      state.alpha *= Math.min(1, p * 1.3)
+      state.scale *= 0.9 + 0.1 * p
+      state.neon += Math.max(0, 1 - p)
+      break
+    case 'filmTitle':
+      state.scale *= 0.85 + 0.15 * p
+      state.alpha *= Math.min(1, p * 1.2)
+      state.blur += (1 - p) * 3
+      break
+    case 'stomp':
+      state.scale *= 1.7 - 0.7 * easeOutBounce(p)
+      state.alpha *= Math.min(1, p * 2.4)
+      break
+    case 'waveReveal':
+      state.ty += (1 - p) * fontSize * 1.1
+      state.rotation += Math.sin(p * Math.PI * 3) * 0.05
+      state.alpha *= p
       break
     case 'wave':
     case 'typewriter':

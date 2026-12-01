@@ -721,6 +721,77 @@ kbd {
   opacity: 0.7;
 }
 
+.spunkram-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.spunkram-group {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel2);
+  overflow: hidden;
+}
+.spunkram-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 8px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel3);
+}
+.spunkram-group-head em {
+  font-family: var(--mono);
+  font-size: 9px;
+  font-style: normal;
+  opacity: 0.6;
+}
+.spunkram-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 5px;
+}
+.spunkram-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 6px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font-size: 10px;
+  text-align: left;
+  min-width: 0;
+  transition: border-color var(--ease), background var(--ease), color var(--ease);
+}
+.spunkram-item span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.spunkram-item audio,
+.spunkram-item.audio {
+  color: var(--muted);
+}
+.spunkram-item:hover:not(:disabled) {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.spunkram-item:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .transition-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

@@ -7,7 +7,7 @@ CapCut benzeri, Windows için masaüstü video editörü. Tarayıcıda değil, g
 Hazır kurulum dosyası:
 
 ```
-release\Chester Setup 2.2.0.exe
+release\Chester Setup 2.3.0.exe
 ```
 
 Çalıştırıp kurulumu tamamlayın. Masaüstünde **Chester** kısayolu oluşur.
@@ -23,11 +23,12 @@ Kurulum yapmadan denemek için: `release\win-unpacked\Chester.exe`
 - **Ripple silme:** Silme işlemi boşluğu kapatır; baştaki parçayı silince ortadaki parça en başa oturur. Boşluk bırakmak için `Shift + Del`.
 - **Klip menüsü:** Kliplere sağ tıklayarak bölme, kopyalama, çoğaltma, ses ayırma ve silme işlemlerine ulaşın.
 - **Hız:** 0.25x - 4x hız ön ayarları, hız eğrisi (speed ramp).
-- **Efektler:** Hazır renk filtreleri, yoğunluk ayarı, giriş/çıkış karartmaları, opaklık.
-- **Yazı:** Hazır metin şablonları, font boyutu, kalın/italik, renk, arka plan, hizalama, harf aralığı, animasyonlar ve karaoke.
+- **Efektler:** 220+ hazır renk filtresi ve 120+ efekt (sinematik, film, vintage, sanatsal, distorsiyon, ışık, glitch, VHS).
+- **Yazı:** 88 hazır metin stili, 130+ yazı animasyonu, font boyutu, kalın/italik, renk, arka plan, hizalama, harf aralığı ve karaoke.
 - **Dönüşüm:** Konum, ölçek, dönüş, yatay/dikey çevirme; önizlemede fareyle sürükleyerek konumlandırma.
 - **Keyframe, maske ve LUT:** Premiere tarzı özellik animasyonları, şekil maskeleri ve `.cube` 3D LUT desteği.
-- **Geçişler:** 24 geçiş türü; aynı kanalda klipleri üst üste bindirerek otomatik çapraz geçiş.
+- **Geçişler:** 339 geçiş türü; kategori filtreleri, şekil maskeleri ve ATOM/Spunkram paketi (Bokeh, Film Burn, Glitch, Pan, Zoom).
+- **Spunkram / ATOM kütüphanesi:** Gömülü Bokeh, Film Burn, Glitch ve VHS overlay videoları ile 21 geçiş/arayüz ses efekti. Kitaplık sekmesinden tek tıkla zaman çizelgesine eklenir.
 - **Geri al / yinele:** 80 adıma kadar.
 - **Proje kaydet/aç:** `.chester` dosyası (eski `.kurgu` dosyaları da açılır).
 

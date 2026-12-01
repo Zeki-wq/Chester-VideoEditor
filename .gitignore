@@ -10,7 +10,12 @@ build/*
 *.rar
 *.zip
 
+# yerleşik Spunkram/ATOM varlıkları (public/spunkram)
+!public/spunkram/*.mp4
+!public/spunkram/*.wav
+
 # yerel çalışma kopyaları / tasarım kaynakları
+Spunkram Library for Premiere Pro - Free Demo Pack/
 Edit-Uygulamasi/
 Edituygulamasi/
 Kurgu-Pro-Desktop/

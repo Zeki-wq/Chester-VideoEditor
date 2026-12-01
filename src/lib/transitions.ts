@@ -412,6 +412,51 @@ export const TRANSITIONS: TransitionDef[] = [
   { kind: 'crumple', label: 'Çımcılma', hint: 'Kağıt çımcık', category: 'Kağıt' },
   { kind: 'origami', label: 'Origami', hint: 'Kağıt katlama', category: 'Kağıt' },
   { kind: 'paperFold', label: 'Kağıt Katlama', hint: 'Basit katlama', category: 'Kağıt' },
+
+  /* ── Spunkram / ATOM Demo Paketi ── */
+  { kind: 'bokehDissolve', label: 'Bokeh Çözülme', hint: 'Bokeh ışığıyla yumuşak geçiş', category: 'ATOM Bokeh' },
+  { kind: 'bokehBlur', label: 'Bokeh Bulanık', hint: 'Bokeh netliğinden gelir', category: 'ATOM Bokeh' },
+  { kind: 'bokehLeak', label: 'Bokeh Sızma', hint: 'Işık sızması + bokeh', category: 'ATOM Bokeh' },
+
+  { kind: 'filmBurnSimple', label: 'Film Yanığı', hint: 'Basit film yanması', category: 'ATOM Film Burn' },
+  { kind: 'filmBurnHeavy', label: 'Film Yanığı Ağır', hint: 'Yoğun yanma ve gren', category: 'ATOM Film Burn' },
+
+  { kind: 'badTV', label: 'Bozuk TV', hint: 'Analog parazit', category: 'ATOM Glitch' },
+  { kind: 'digitalGlitch', label: 'Dijital Glitch', hint: 'Dijital bozulma', category: 'ATOM Glitch' },
+  { kind: 'noiseDisplace', label: 'Noise Displace', hint: 'Gürültü kayması', category: 'ATOM Glitch' },
+  { kind: 'vhsGlitch', label: 'VHS Glitch', hint: 'VHS kaset bozulması', category: 'ATOM Glitch' },
+
+  { kind: 'panHitLeft', label: 'Pan Hit Sol', hint: 'Sert pan vuruşu', category: 'ATOM Pan' },
+  { kind: 'panHitRight', label: 'Pan Hit Sağ', hint: 'Sert pan vuruşu', category: 'ATOM Pan' },
+  { kind: 'panHitUp', label: 'Pan Hit Yukarı', hint: 'Sert pan vuruşu', category: 'ATOM Pan' },
+  { kind: 'panHitDown', label: 'Pan Hit Aşağı', hint: 'Sert pan vuruşu', category: 'ATOM Pan' },
+  { kind: 'panRollLeft', label: 'Pan Roll Sol', hint: 'Dönerek pan', category: 'ATOM Pan' },
+  { kind: 'panRollRight', label: 'Pan Roll Sağ', hint: 'Dönerek pan', category: 'ATOM Pan' },
+  { kind: 'panRollUp', label: 'Pan Roll Yukarı', hint: 'Dönerek pan', category: 'ATOM Pan' },
+  { kind: 'panRollDown', label: 'Pan Roll Aşağı', hint: 'Dönerek pan', category: 'ATOM Pan' },
+  { kind: 'panWarpShortLeft', label: 'Pan Warp Kısa Sol', hint: 'Kısa warp', category: 'ATOM Pan' },
+  { kind: 'panWarpShortRight', label: 'Pan Warp Kısa Sağ', hint: 'Kısa warp', category: 'ATOM Pan' },
+  { kind: 'panWarpShortUp', label: 'Pan Warp Kısa Yukarı', hint: 'Kısa warp', category: 'ATOM Pan' },
+  { kind: 'panWarpShortDown', label: 'Pan Warp Kısa Aşağı', hint: 'Kısa warp', category: 'ATOM Pan' },
+  { kind: 'panWarpLongLeft', label: 'Pan Warp Uzun Sol', hint: 'Uzun warp', category: 'ATOM Pan' },
+  { kind: 'panWarpLongRight', label: 'Pan Warp Uzun Sağ', hint: 'Uzun warp', category: 'ATOM Pan' },
+  { kind: 'panWarpLongUp', label: 'Pan Warp Uzun Yukarı', hint: 'Uzun warp', category: 'ATOM Pan' },
+  { kind: 'panWarpLongDown', label: 'Pan Warp Uzun Aşağı', hint: 'Uzun warp', category: 'ATOM Pan' },
+
+  { kind: 'zoomBasicIn', label: 'Zoom Basic İn', hint: 'Temel zoom girişi', category: 'ATOM Zoom' },
+  { kind: 'zoomBasicOut', label: 'Zoom Basic Out', hint: 'Temel zoom çıkışı', category: 'ATOM Zoom' },
+  { kind: 'directionalHitLeft', label: 'Yön Vuruşu Sol', hint: 'Soldan vuruş', category: 'ATOM Zoom' },
+  { kind: 'directionalHitRight', label: 'Yön Vuruşu Sağ', hint: 'Sağdan vuruş', category: 'ATOM Zoom' },
+  { kind: 'directionalHitUp', label: 'Yön Vuruşu Yukarı', hint: 'Yukarıdan vuruş', category: 'ATOM Zoom' },
+  { kind: 'directionalHitDown', label: 'Yön Vuruşu Aşağı', hint: 'Aşağıdan vuruş', category: 'ATOM Zoom' },
+  { kind: 'opticHardIn', label: 'Optic Hard İn', hint: 'Sert optik zoom', category: 'ATOM Zoom' },
+  { kind: 'opticHardOut', label: 'Optic Hard Out', hint: 'Sert optik zoom', category: 'ATOM Zoom' },
+  { kind: 'opticLiteIn', label: 'Optic Lite İn', hint: 'Yumuşak optik zoom', category: 'ATOM Zoom' },
+  { kind: 'opticLiteOut', label: 'Optic Lite Out', hint: 'Yumuşak optik zoom', category: 'ATOM Zoom' },
+
+  { kind: 'calloutReveal', label: 'Callout Aç', hint: 'Konum çağrısı girişi', category: 'ATOM Sosyal' },
+  { kind: 'lowerThirdSweep', label: 'Alt Bant Süpür', hint: 'Alt bant süpürme', category: 'ATOM Sosyal' },
+  { kind: 'socialSweep', label: 'Sosyal Süpür', hint: 'Sosyal medya geçişi', category: 'ATOM Sosyal' },
 ]
 
 export const TRANSITION_CATEGORIES: string[] = Array.from(new Set(TRANSITIONS.map((t) => t.category)))

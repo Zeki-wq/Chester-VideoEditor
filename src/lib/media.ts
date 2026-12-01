@@ -5,6 +5,7 @@ export interface Bridge {
   isDesktop: boolean
   platform: string
   mediaUrl(path: string): string
+  bundledMediaUrl?(rel: string): string
   pathForFile(file: File): string
   openMedia(): Promise<Array<{ path: string; name: string }>>
   chooseSavePath(name: string): Promise<string | null>
