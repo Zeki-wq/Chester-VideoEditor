@@ -21,35 +21,13 @@ import { fontOptions } from '../lib/fonts'
 import { DEFAULT_MASK, type MaskShape } from '../lib/masks'
 import { SPEED_RAMP_PRESETS, type SpeedPoint } from '../lib/speedRamp'
 import type { KeyframeProperty } from '../lib/keyframes'
+import { TRANSITIONS } from '../lib/transitions'
 import { Button, ColorField, IconButton, NumberField, Section, Segmented, Slider, Toggle } from './ui'
 
-const TRANSITION_OPTIONS: Array<{ value: TransitionKind; label: string }> = [
-  { value: 'none', label: 'Yok' },
-  { value: 'fade', label: 'Karartma' },
-  { value: 'slideLeft', label: 'Soldan kay' },
-  { value: 'slideRight', label: 'Sağdan kay' },
-  { value: 'slideUp', label: 'Aşağıdan kay' },
-  { value: 'slideDown', label: 'Yukarıdan kay' },
-  { value: 'wipeLeft', label: 'Soldan aç' },
-  { value: 'wipeRight', label: 'Sağdan aç' },
-  { value: 'wipeUp', label: 'Yukarı aç' },
-  { value: 'wipeDown', label: 'Aşağı aç' },
-  { value: 'zoomIn', label: 'Zoom in' },
-  { value: 'zoomOut', label: 'Zoom out' },
-  { value: 'blur', label: 'Bulanık' },
-  { value: 'circle', label: 'Daire' },
-  { value: 'spin', label: 'Dönüş' },
-  { value: 'dissolve', label: 'Çözülme' },
-  { value: 'whipLeft', label: 'Whip Sol' },
-  { value: 'whipRight', label: 'Whip Sağ' },
-  { value: 'flashWhite', label: 'Beyaz Flaş' },
-  { value: 'flashBlack', label: 'Siyah Flaş' },
-  { value: 'glitchCut', label: 'Glitch Kesme' },
-  { value: 'lightLeak', label: 'Işık Sızıntısı' },
-  { value: 'crossZoom', label: 'Cross Zoom' },
-  { value: 'lumaFade', label: 'Luma Kararma' },
-  { value: 'filmRoll', label: 'Film Şeridi' },
-]
+const TRANSITION_GROUPS = TRANSITIONS.reduce<Record<string, typeof TRANSITIONS>>((acc, t) => {
+  ;(acc[t.category] ||= []).push(t)
+  return acc
+}, {})
 
 const KEYFRAME_PROPS: Array<{ prop: KeyframeProperty; label: string; get: (c: Clip) => number }> = [
   { prop: 'x', label: 'Yatay konum', get: (c) => c.x },
@@ -694,6 +672,9 @@ function ClipInspector({ clip }: { clip: Clip }) {
                       </button>
                     </div>
                     {def?.params.map((p) => {
+                      if (p.kind === 'curve') {
+                        return null
+                      }
                       if (p.kind === 'color') {
                         return (
                           <ColorField
@@ -818,10 +799,14 @@ function ClipInspector({ clip }: { clip: Clip }) {
               })
             }
           >
-            {TRANSITION_OPTIONS.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label}
-              </option>
+            {Object.entries(TRANSITION_GROUPS).map(([category, items]) => (
+              <optgroup key={category} label={category}>
+                {items.map((t) => (
+                  <option key={t.kind} value={t.kind}>
+                    {t.label}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </label>
@@ -848,10 +833,14 @@ function ClipInspector({ clip }: { clip: Clip }) {
               })
             }
           >
-            {TRANSITION_OPTIONS.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label}
-              </option>
+            {Object.entries(TRANSITION_GROUPS).map(([category, items]) => (
+              <optgroup key={category} label={category}>
+                {items.map((t) => (
+                  <option key={t.kind} value={t.kind}>
+                    {t.label}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </label>

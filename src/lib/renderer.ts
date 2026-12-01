@@ -156,12 +156,6 @@ function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
 }
 
-function easeOutBack(t: number): number {
-  const c1 = 1.70158
-  const c3 = c1 + 1
-  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2)
-}
-
 export function clipAlpha(clip: Clip, all: Clip[], time: number): number {
   const local = time - clip.start
   let a = 1
@@ -200,12 +194,130 @@ interface TransitionState {
   blur: number
   wipe: { dir: WipeDir; p: number } | null
   circle: number | null
+  rect: number | null
+  ellipse: number | null
+  diamond: number | null
+  heart: number | null
+  star: number | null
+  clock: number | null
+  spiral: number | null
   flashColor: string | null
   flashAmount: number
   leak: number
   glitch: number
   luma: number
   roll: number
+  shutter: number | null
+  venetian: number | null
+  bars: { dir: WipeDir; p: number; count: number } | null
+  mosaic: { p: number; cells: number } | null
+  pixelate: { p: number; size: number } | null
+  shatter: { p: number; pieces: number } | null
+  explode: { p: number; pieces: number } | null
+  implode: { p: number; pieces: number } | null
+  displace: { p: number; amount: number } | null
+  liquid: { p: number; freq: number } | null
+  wave: { p: number; amp: number; freq: number } | null
+  flag: { p: number; freq: number } | null
+  curl: { p: number; dir: 'left' | 'right' | 'up' | 'down' } | null
+  peel: { p: number; dir: 'left' | 'right' | 'up' | 'down' } | null
+  pageTurn: { p: number; dir: 'left' | 'right' } | null
+  cube: { p: number; axis: 'x' | 'y'; dir: number } | null
+  flip: { p: number; axis: 'x' | 'y'; dir: number } | null
+  fold: { p: number; axis: 'x' | 'y'; dir: number } | null
+  prism: { p: number; angle: number } | null
+  chromaticAberration: { p: number; offset: number } | null
+  rgbShift: { p: number; r: number; g: number; b: number } | null
+  colorChannel: { p: number; channel: 'r' | 'g' | 'b' } | null
+  sepiaTone: { p: number } | null
+  duotone: { p: number; c1: string; c2: string } | null
+  tritone: { p: number; c1: string; c2: string; c3: string } | null
+  gradientMap: { p: number; stops: string[] } | null
+  threshold: { p: number; level: number } | null
+  posterize: { p: number; levels: number } | null
+  solarize: { p: number; threshold: number } | null
+  invert: { p: number } | null
+  xray: { p: number } | null
+  thermal: { p: number } | null
+  nightVision: { p: number } | null
+  matrix: { p: number; speed: number } | null
+  hologram: { p: number; scanline: number } | null
+  scanlines: { p: number; spacing: number } | null
+  vhs: { p: number; noise: number } | null
+  filmLeader: { p: number; count: number } | null
+  filmBurn: { p: number; intensity: number } | null
+  filmScratches: { p: number; density: number } | null
+  filmDirt: { p: number; density: number } | null
+  filmGate: number | null
+  filmWeave: { p: number; amount: number } | null
+  filmFlicker: { p: number; speed: number } | null
+  cinemaCrop: { p: number; ratio: number } | null
+  letterbox: { p: number; bars: number } | null
+  pillarbox: { p: number; bars: number } | null
+  anamorphic: { p: number; squeeze: number } | null
+  splitScreen: { p: number; layout: 'h' | 'v' | 'grid' } | null
+  pictureInPicture: { p: number; scale: number } | null
+  collage: { p: number; count: number } | null
+  mosaicTransition: { p: number; cells: number } | null
+  brickWall: { p: number; rows: number; cols: number } | null
+  venetianBlinds: { p: number; slats: number } | null
+  blinds: { p: number; slats: number; dir: 'h' | 'v' } | null
+  curtains: { p: number; panels: number } | null
+  curtainsVertical: { p: number; panels: number } | null
+  iris: { p: number; shape: 'round' | 'square' | 'diamond' | 'heart' | 'star' } | null
+  clockGeom: { p: number; reverse: boolean } | null
+  sundial: number | null
+  radial: { p: number; segments: number } | null
+  radialBars: { p: number; bars: number } | null
+  radialWedge: { p: number; wedge: number } | null
+  spiralTransition: { p: number; turns: number; dir: number } | null
+  swirl: { p: number; strength: number; dir: number } | null
+  twist: { p: number; turns: number } | null
+  pinch: { p: number; amount: number } | null
+  bulge: { p: number; amount: number } | null
+  magnify: { p: number; factor: number } | null
+  fishEye: { p: number; strength: number } | null
+  spherize: { p: number; amount: number } | null
+  cylinder: { p: number; axis: 'x' | 'y' } | null
+  plane3d: { p: number; rotX: number; rotY: number } | null
+  cube3d: { p: number; rotX: number; rotY: number; rotZ: number } | null
+  sphere3d: number | null
+  torus3d: number | null
+  mobius3d: number | null
+  klein3d: number | null
+  waveWarp: { p: number; amp: number; freq: number } | null
+  sineWave: { p: number; amp: number; freq: number } | null
+  cosineWave: { p: number; amp: number; freq: number } | null
+  triangleWave: { p: number; amp: number; freq: number } | null
+  squareWave: { p: number; amp: number; freq: number } | null
+  sawtoothWave: { p: number; amp: number; freq: number } | null
+  noise: { p: number; scale: number; octaves: number } | null
+  fractalNoise: { p: number; scale: number; octaves: number } | null
+  turbulence: { p: number; scale: number; octaves: number } | null
+  marble: { p: number; scale: number; veins: number } | null
+  wood: { p: number; scale: number; rings: number } | null
+  plasma: { p: number; speed: number } | null
+  fire: { p: number; intensity: number } | null
+  water: { p: number; ripple: number } | null
+  smoke: { p: number; density: number } | null
+  clouds: { p: number; scale: number } | null
+  lightning: { p: number; bolts: number } | null
+  electric: { p: number; arcs: number } | null
+  plasmaBall: { p: number; intensity: number } | null
+  tesla: { p: number; arcs: number } | null
+  aurora: { p: number; bands: number } | null
+  northernLights: { p: number; bands: number } | null
+  starfield: { p: number; stars: number } | null
+  warpDrive: { p: number; streaks: number } | null
+  hyperspaceTunnel: { p: number; rings: number } | null
+  wormhole: { p: number; rings: number } | null
+  blackHole: { p: number; eventHorizon: number } | null
+  whiteHole: { p: number; eventHorizon: number } | null
+  bigBang: { p: number; expansion: number } | null
+  supernova: { p: number; flash: number } | null
+  nebula: { p: number; clouds: number } | null
+  galaxy: { p: number; arms: number } | null
+  universe: { p: number; scale: number } | null
 }
 
 function transitionProgress(t: Transition, local: number, duration: number): number {
@@ -221,26 +333,53 @@ function transitionOutProgress(t: Transition, local: number, duration: number): 
 function applyTransitionToState(state: TransitionState, kind: Transition['kind'], rawP: number, w: number, h: number) {
   if (kind === 'none') return
   const p = easeInOutCubic(clamp(rawP, 0, 1))
+  const pInv = 1 - p
+  const diag = Math.hypot(w, h)
+
   switch (kind) {
+    /* ── Temel Geçişler ── */
     case 'fade':
       state.alpha *= p
       break
+    case 'fadeColor':
+      state.alpha *= p
+      break
+
+    /* ── Kaydırma (Slide) ── */
     case 'slideLeft':
-      state.tx += -(1 - p) * w
+      state.tx += -pInv * w
       state.alpha *= Math.min(1, p * 1.4)
       break
     case 'slideRight':
-      state.tx += (1 - p) * w
+      state.tx += pInv * w
       state.alpha *= Math.min(1, p * 1.4)
       break
     case 'slideUp':
-      state.ty += (1 - p) * h
+      state.ty += pInv * h
       state.alpha *= Math.min(1, p * 1.4)
       break
     case 'slideDown':
-      state.ty += -(1 - p) * h
+      state.ty += -pInv * h
       state.alpha *= Math.min(1, p * 1.4)
       break
+    case 'slideLeftFade':
+      state.tx += -pInv * w * 0.5
+      state.alpha *= p
+      break
+    case 'slideRightFade':
+      state.tx += pInv * w * 0.5
+      state.alpha *= p
+      break
+    case 'slideUpFade':
+      state.ty += pInv * h * 0.5
+      state.alpha *= p
+      break
+    case 'slideDownFade':
+      state.ty += -pInv * h * 0.5
+      state.alpha *= p
+      break
+
+    /* ── Silme (Wipe) ── */
     case 'wipeLeft':
       state.wipe = { dir: 'left', p }
       break
@@ -253,68 +392,1227 @@ function applyTransitionToState(state: TransitionState, kind: Transition['kind']
     case 'wipeDown':
       state.wipe = { dir: 'down', p }
       break
+    case 'wipeTL':
+      state.wipe = { dir: 'left', p }
+      break
+    case 'wipeTR':
+      state.wipe = { dir: 'right', p }
+      break
+    case 'wipeBL':
+      state.wipe = { dir: 'left', p }
+      break
+    case 'wipeBR':
+      state.wipe = { dir: 'right', p }
+      break
+
+    /* ── Zoom ── */
     case 'zoomIn':
-      state.scale *= 1 + (1 - p) * 0.4
+      state.scale *= 1 + pInv * 0.4
       state.alpha *= p
       break
     case 'zoomOut':
-      state.scale *= 1 - (1 - p) * 0.35
+      state.scale *= 1 - pInv * 0.35
       state.alpha *= p
       break
+    case 'zoomInFade':
+      state.scale *= 1 + pInv * 0.5
+      state.alpha *= p
+      break
+    case 'zoomOutFade':
+      state.scale *= 1 - pInv * 0.4
+      state.alpha *= p
+      break
+
+    /* ── Bulanıklık ── */
     case 'blur':
-      state.blur += (1 - p) * 26
+      state.blur += pInv * 26
       state.alpha *= p
       break
+    case 'blurFade':
+      state.blur += pInv * 18
+      state.alpha *= p
+      break
+
+    /* ── Şekil (Shape) ── */
     case 'circle':
       state.circle = state.circle === null ? p : Math.min(state.circle, p)
       break
+    case 'circleOpen':
+      state.circle = state.circle === null ? p : Math.min(state.circle, p)
+      break
+    case 'circleClose':
+      state.circle = state.circle === null ? 1 - p : Math.max(state.circle, 1 - p)
+      break
+    case 'ellipse':
+      state.ellipse = state.ellipse === null ? p : Math.min(state.ellipse, p)
+      break
+    case 'rect':
+      state.rect = state.rect === null ? p : Math.min(state.rect, p)
+      break
+    case 'rectOpen':
+      state.rect = state.rect === null ? p : Math.min(state.rect, p)
+      break
+    case 'rectClose':
+      state.rect = state.rect === null ? 1 - p : Math.max(state.rect, 1 - p)
+      break
+
+    /* ── Dönüş (Spin) ── */
     case 'spin':
-      state.rotation += (1 - p) * 140
+      state.rotation += pInv * 140
       state.scale *= 0.55 + 0.45 * p
       state.alpha *= p
       break
+    case 'spinCW':
+      state.rotation += pInv * 180
+      state.scale *= 0.5 + 0.5 * p
+      state.alpha *= p
+      break
+    case 'spinCCW':
+      state.rotation -= pInv * 180
+      state.scale *= 0.5 + 0.5 * p
+      state.alpha *= p
+      break
+    case 'spinZoom':
+      state.rotation += pInv * 720
+      state.scale *= 0.2 + 0.8 * p
+      state.alpha *= p
+      break
+
+    /* ── Çözülme (Dissolve) ── */
     case 'dissolve':
       state.alpha *= p
       break
+    case 'dissolveFilm':
+      state.alpha *= p
+      state.luma = Math.max(state.luma, pInv * 0.3)
+      break
+    case 'dissolvePixel':
+      state.alpha *= p
+      state.pixelate = { p, size: Math.max(2, Math.floor(pInv * 20)) }
+      break
+
+    /* ── Whip / Savurma ── */
     case 'whipLeft':
-      state.tx += -(1 - p) * w * 1.25
-      state.blur += (1 - p) * 18
+      state.tx += -pInv * w * 1.25
+      state.blur += pInv * 18
       state.alpha *= Math.min(1, p * 1.6)
       break
     case 'whipRight':
-      state.tx += (1 - p) * w * 1.25
-      state.blur += (1 - p) * 18
+      state.tx += pInv * w * 1.25
+      state.blur += pInv * 18
       state.alpha *= Math.min(1, p * 1.6)
       break
+    case 'whipUp':
+      state.ty += pInv * h * 1.25
+      state.blur += pInv * 18
+      state.alpha *= Math.min(1, p * 1.6)
+      break
+    case 'whipDown':
+      state.ty += -pInv * h * 1.25
+      state.blur += pInv * 18
+      state.alpha *= Math.min(1, p * 1.6)
+      break
+    case 'whipPanLeft':
+      state.tx += -pInv * w * 2
+      state.blur += pInv * 24
+      state.alpha *= Math.min(1, p * 2)
+      break
+    case 'whipPanRight':
+      state.tx += pInv * w * 2
+      state.blur += pInv * 24
+      state.alpha *= Math.min(1, p * 2)
+      break
+    case 'whipZoom':
+      state.scale *= 1 + pInv * 2
+      state.blur += pInv * 30
+      state.alpha *= Math.min(1, p * 2)
+      break
+    case 'whipSpin':
+      state.rotation += pInv * 360
+      state.scale *= 0.3 + 0.7 * p
+      state.blur += pInv * 15
+      state.alpha *= p
+      break
+
+    /* ── Flaş (Flash) ── */
     case 'flashWhite':
     case 'flashBlack':
-      state.flashColor = kind === 'flashWhite' ? '#ffffff' : '#000000'
-      state.flashAmount = Math.max(state.flashAmount, 1 - p)
+    case 'flashColor':
+      state.flashColor = kind === 'flashWhite' ? '#ffffff' : kind === 'flashBlack' ? '#000000' : '#ffff00'
+      state.flashAmount = Math.max(state.flashAmount, pInv)
       state.alpha *= p
       break
+
+    /* ── Glitch ── */
     case 'glitchCut':
-      state.glitch = Math.max(state.glitch, 1 - p)
+      state.glitch = Math.max(state.glitch, pInv)
       state.alpha *= p
       break
+    case 'glitchBlocks':
+      state.glitch = Math.max(state.glitch, pInv)
+      state.mosaic = { p: pInv, cells: Math.max(4, Math.floor(pInv * 30)) }
+      state.alpha *= p
+      break
+    case 'glitchSlice':
+      state.glitch = Math.max(state.glitch, pInv)
+      state.bars = { dir: 'left', p: pInv, count: Math.max(5, Math.floor(pInv * 20)) }
+      state.alpha *= p
+      break
+    case 'glitchRGB':
+      state.chromaticAberration = { p: pInv, offset: pInv * 20 }
+      state.alpha *= p
+      break
+    case 'glitchWave':
+      state.wave = { p: pInv, amp: pInv * 30, freq: 5 }
+      state.alpha *= p
+      break
+
+    /* ── Işık Sızıntısı ── */
     case 'lightLeak':
-      state.leak = Math.max(state.leak, 1 - p)
+      state.leak = Math.max(state.leak, pInv)
       state.alpha *= p
       break
+    case 'lightLeakWarm':
+      state.leak = Math.max(state.leak, pInv)
+      state.flashColor = '#ff8800'
+      state.flashAmount = Math.max(state.flashAmount, pInv * 0.5)
+      state.alpha *= p
+      break
+    case 'lightLeakCool':
+      state.leak = Math.max(state.leak, pInv)
+      state.flashColor = '#0088ff'
+      state.flashAmount = Math.max(state.flashAmount, pInv * 0.5)
+      state.alpha *= p
+      break
+
+    /* ── Cross Zoom ── */
     case 'crossZoom':
-      state.scale *= 1 + (1 - p) * 0.85
-      state.blur += (1 - p) * 7
+      state.scale *= 1 + pInv * 0.85
+      state.blur += pInv * 7
       state.alpha *= p
       break
+    case 'crossZoomBlur':
+      state.scale *= 1 + pInv * 1.2
+      state.blur += pInv * 15
+      state.alpha *= p
+      break
+
+    /* ── Luma Fade ── */
     case 'lumaFade':
-      state.luma = Math.max(state.luma, 1 - p)
+      state.luma = Math.max(state.luma, pInv)
       state.alpha *= p * p
       break
+    case 'lumaFadeSoft':
+      state.luma = Math.max(state.luma, pInv * 0.7)
+      state.alpha *= p * 0.8
+      break
+
+    /* ── Film Roll ── */
     case 'filmRoll':
-      state.ty += (1 - p) * h * 0.24
-      state.rotation += (1 - p) * 9
+      state.ty += pInv * h * 0.24
+      state.rotation += pInv * 9
       state.alpha *= p
       break
+    case 'filmRollVertical':
+      state.tx += pInv * w * 0.24
+      state.rotation += pInv * 9
+      state.alpha *= p
+      break
+
+    /* ── Push / Cover / Reveal ── */
+    case 'pushLeft':
+      state.tx += -pInv * w
+      break
+    case 'pushRight':
+      state.tx += pInv * w
+      break
+    case 'pushUp':
+      state.ty += pInv * h
+      break
+    case 'pushDown':
+      state.ty += -pInv * h
+      break
+    case 'pushLeftFade':
+      state.tx += -pInv * w
+      state.alpha *= p
+      break
+    case 'pushRightFade':
+      state.tx += pInv * w
+      state.alpha *= p
+      break
+    case 'pushUpFade':
+      state.ty += pInv * h
+      state.alpha *= p
+      break
+    case 'pushDownFade':
+      state.ty += -pInv * h
+      state.alpha *= p
+      break
+    case 'coverLeft':
+      state.tx += -pInv * w
+      break
+    case 'coverRight':
+      state.tx += pInv * w
+      break
+    case 'coverUp':
+      state.ty += pInv * h
+      break
+    case 'coverDown':
+      state.ty += -pInv * h
+      break
+    case 'revealLeft':
+      state.tx += -pInv * w * 0.5
+      break
+    case 'revealRight':
+      state.tx += pInv * w * 0.5
+      break
+    case 'revealUp':
+      state.ty += pInv * h * 0.5
+      break
+    case 'revealDown':
+      state.ty += -pInv * h * 0.5
+      break
+
+    /* ── Kapı (Door) ── */
+    case 'doorLeft':
+      state.wipe = { dir: 'left', p }
+      break
+    case 'doorRight':
+      state.wipe = { dir: 'right', p }
+      break
+    case 'doorUp':
+      state.wipe = { dir: 'up', p }
+      break
+    case 'doorDown':
+      state.wipe = { dir: 'down', p }
+      break
+    case 'doorVertical':
+      state.wipe = { dir: 'left', p }
+      break
+    case 'doorHorizontal':
+      state.wipe = { dir: 'up', p }
+      break
+    case 'barnDoor':
+      state.wipe = { dir: 'left', p }
+      break
+    case 'barnDoorVertical':
+      state.wipe = { dir: 'up', p }
+      break
+
+    /* ── Kutu / Şekil Geçişleri ── */
+    case 'boxIn':
+      state.rect = state.rect === null ? p : Math.min(state.rect, p)
+      state.alpha *= p
+      break
+    case 'boxOut':
+      state.rect = state.rect === null ? 1 - p : Math.max(state.rect, 1 - p)
+      state.alpha *= p
+      break
+    case 'diamondIn':
+      state.diamond = state.diamond === null ? p : Math.min(state.diamond, p)
+      state.alpha *= p
+      break
+    case 'diamondOut':
+      state.diamond = state.diamond === null ? 1 - p : Math.max(state.diamond, 1 - p)
+      state.alpha *= p
+      break
+    case 'heartIn':
+      state.heart = state.heart === null ? p : Math.min(state.heart, p)
+      state.alpha *= p
+      break
+    case 'heartOut':
+      state.heart = state.heart === null ? 1 - p : Math.max(state.heart, 1 - p)
+      state.alpha *= p
+      break
+    case 'starIn':
+      state.star = state.star === null ? p : Math.min(state.star, p)
+      state.alpha *= p
+      break
+    case 'starOut':
+      state.star = state.star === null ? 1 - p : Math.max(state.star, 1 - p)
+      state.alpha *= p
+      break
+
+    /* ── Saat / Spiral ── */
+    case 'clockWipe':
+      state.clock = state.clock === null ? p : Math.min(state.clock, p)
+      break
+    case 'clockWipeCCW':
+      state.clock = state.clock === null ? 1 - p : Math.max(state.clock, 1 - p)
+      break
+    case 'spiralIn':
+      state.spiral = state.spiral === null ? p : Math.min(state.spiral, p)
+      break
+    case 'spiralOut':
+      state.spiral = state.spiral === null ? 1 - p : Math.max(state.spiral, 1 - p)
+      break
+
+    /* ── Su / Dalga ── */
+    case 'waterDrop':
+      state.ellipse = state.ellipse === null ? p * p : Math.min(state.ellipse, p * p)
+      break
+    case 'ripple':
+      state.wave = { p, amp: p * 10, freq: 8 }
+      break
+
+    /* ── Sayfa Dönüş ── */
+    case 'pageTurn':
+      state.pageTurn = { p, dir: 'left' }
+      break
+    case 'pageTurn3D':
+      state.pageTurn = { p, dir: 'left' }
+      state.cube = { p, axis: 'y', dir: -1 }
+      break
+
+    /* ── Küp / 3D ── */
+    case 'cubeLeft':
+      state.cube = { p, axis: 'y', dir: -1 }
+      state.alpha *= p
+      break
+    case 'cubeRight':
+      state.cube = { p, axis: 'y', dir: 1 }
+      state.alpha *= p
+      break
+    case 'cubeUp':
+      state.cube = { p, axis: 'x', dir: -1 }
+      state.alpha *= p
+      break
+    case 'cubeDown':
+      state.cube = { p, axis: 'x', dir: 1 }
+      state.alpha *= p
+      break
+
+    /* ── Flip ── */
+    case 'flipLeft':
+      state.flip = { p, axis: 'y', dir: -1 }
+      state.alpha *= p
+      break
+    case 'flipRight':
+      state.flip = { p, axis: 'y', dir: 1 }
+      state.alpha *= p
+      break
+    case 'flipUp':
+      state.flip = { p, axis: 'x', dir: -1 }
+      state.alpha *= p
+      break
+    case 'flipDown':
+      state.flip = { p, axis: 'x', dir: 1 }
+      state.alpha *= p
+      break
+
+    /* ── Katlama (Fold) ── */
+    case 'foldLeft':
+      state.fold = { p, axis: 'y', dir: -1 }
+      state.alpha *= p
+      break
+    case 'foldRight':
+      state.fold = { p, axis: 'y', dir: 1 }
+      state.alpha *= p
+      break
+    case 'foldUp':
+      state.fold = { p, axis: 'x', dir: -1 }
+      state.alpha *= p
+      break
+    case 'foldDown':
+      state.fold = { p, axis: 'x', dir: 1 }
+      state.alpha *= p
+      break
+
+    /* ── Jaluzi / Perde ── */
+    case 'shutter':
+      state.shutter = state.shutter === null ? p : Math.min(state.shutter, p)
+      break
+    case 'shutterVertical':
+      state.shutter = state.shutter === null ? p : Math.min(state.shutter, p)
+      break
+    case 'venetian':
+      state.venetian = state.venetian === null ? p : Math.min(state.venetian, p)
+      break
+    case 'venetianVertical':
+      state.venetian = state.venetian === null ? p : Math.min(state.venetian, p)
+      break
+    case 'blinds':
+      state.blinds = { p, slats: 12, dir: 'h' }
+      break
+    case 'venetianBlinds':
+      state.venetianBlinds = { p, slats: 16 }
+      break
+    case 'curtains':
+      state.curtains = { p, panels: 2 }
+      break
+    case 'curtainsVertical':
+      state.curtainsVertical = { p, panels: 2 }
+      break
+
+    /* ── Çubuklar (Bars) ── */
+    case 'barsLeft':
+      state.bars = { dir: 'left', p, count: 20 }
+      break
+    case 'barsRight':
+      state.bars = { dir: 'right', p, count: 20 }
+      break
+    case 'barsUp':
+      state.bars = { dir: 'up', p, count: 20 }
+      break
+    case 'barsDown':
+      state.bars = { dir: 'down', p, count: 20 }
+      break
+    case 'barsRandom':
+      state.bars = { dir: 'left', p, count: 30 }
+      break
+
+    /* ── Mozaik / Piksel ── */
+    case 'mosaicIn':
+      state.mosaic = { p, cells: Math.max(4, Math.floor(p * 30)) }
+      state.alpha *= p
+      break
+    case 'mosaicOut':
+      state.mosaic = { p: 1 - p, cells: Math.max(4, Math.floor((1 - p) * 30)) }
+      state.alpha *= p
+      break
+    case 'pixelateIn':
+      state.pixelate = { p, size: Math.max(2, Math.floor(p * 30)) }
+      state.alpha *= p
+      break
+    case 'pixelateOut':
+      state.pixelate = { p: 1 - p, size: Math.max(2, Math.floor((1 - p) * 30)) }
+      state.alpha *= p
+      break
+    case 'mosaicTransition':
+      state.mosaicTransition = { p, cells: Math.max(4, Math.floor(p * 20)) }
+      break
+
+    /* ── Parçalama / Patlama ── */
+    case 'shatter':
+      state.shatter = { p, pieces: 50 }
+      state.alpha *= p
+      break
+    case 'shatterFade':
+      state.shatter = { p, pieces: 50 }
+      state.alpha *= p
+      break
+    case 'explode':
+      state.explode = { p, pieces: 100 }
+      state.scale *= 1 + p * 2
+      state.alpha *= p
+      break
+    case 'implode':
+      state.implode = { p, pieces: 100 }
+      state.scale *= 1 - p * 0.8
+      state.alpha *= p
+      break
+
+    /* ── Yer Değiştirme ── */
+    case 'displace':
+      state.displace = { p, amount: p * 50 }
+      break
+    case 'liquid':
+      state.liquid = { p, freq: 3 }
+      break
+    case 'wave':
+      state.wave = { p, amp: p * 20, freq: 5 }
+      break
+    case 'flag':
+      state.flag = { p, freq: 4 }
+      break
+    case 'curl':
+      state.curl = { p, dir: 'right' }
+      break
+    case 'peel':
+      state.peel = { p, dir: 'right' }
+      break
+
+    /* ── Prisma / Renk ── */
+    case 'prism':
+      state.prism = { p, angle: p * 60 }
+      break
+    case 'chromaticAberration':
+      state.chromaticAberration = { p, offset: p * 20 }
+      break
+    case 'rgbShift':
+      state.rgbShift = { p, r: p * 10, g: 0, b: -p * 10 }
+      break
+    case 'colorChannel':
+      state.colorChannel = { p, channel: 'r' }
+      break
+    case 'sepiaTone':
+      state.sepiaTone = { p }
+      break
+    case 'duotone':
+      state.duotone = { p, c1: '#0f172a', c2: '#f97316' }
+      break
+    case 'tritone':
+      state.tritone = { p, c1: '#0f172a', c2: '#fbbf24', c3: '#fff' }
+      break
+    case 'gradientMap':
+      state.gradientMap = { p, stops: ['#000', '#f97316', '#fff'] }
+      break
+    case 'threshold':
+      state.threshold = { p, level: 128 }
+      break
+    case 'posterize':
+      state.posterize = { p, levels: Math.max(2, Math.floor(2 + p * 14)) }
+      break
+    case 'solarize':
+      state.solarize = { p, threshold: 0.5 }
+      break
+    case 'invert':
+      state.invert = { p }
+      break
+    case 'xray':
+      state.xray = { p }
+      break
+    case 'thermal':
+      state.thermal = { p }
+      break
+    case 'nightVision':
+      state.nightVision = { p }
+      break
+
+    /* ── Dijital / Teknoloji ── */
+    case 'matrix':
+      state.matrix = { p, speed: 2 }
+      break
+    case 'hologram':
+      state.hologram = { p, scanline: p * 0.5 }
+      break
+    case 'scanlines':
+      state.scanlines = { p, spacing: 4 }
+      break
+    case 'static':
+      state.noise = { p, scale: 0.01, octaves: 3 }
+      break
+    case 'staticColor':
+      state.noise = { p, scale: 0.01, octaves: 3 }
+      break
+    case 'tvOff':
+      state.ellipse = 1 - p
+      state.alpha *= p
+      break
+    case 'tvOn':
+      state.ellipse = p
+      state.alpha *= p
+      break
+    case 'interference':
+      state.noise = { p, scale: 0.005, octaves: 2 }
+      state.scanlines = { p: p * 0.5, spacing: 3 }
+      break
+    case 'datamosh':
+      state.mosaic = { p: p * 0.5, cells: 20 }
+      state.displace = { p: p * 0.3, amount: 30 }
+      break
+    case 'datamoshBlocks':
+      state.mosaic = { p, cells: 16 }
+      break
+
+    /* ── Morph / Kesme ── */
+    case 'morph':
+      state.alpha *= p
+      state.scale *= 0.9 + 0.1 * p
+      break
+    case 'morphCut':
+      state.alpha *= p
+      state.scale *= 0.95 + 0.05 * p
+      break
+    case 'smoothCut':
+      state.alpha *= p
+      break
+    case 'jumpCut':
+      state.alpha *= p
+      break
+    case 'matchCut':
+      state.alpha *= p
+      break
+    case 'invisibleCut':
+      state.alpha *= p
+      break
+
+    /* ── Directional Blur ── */
+    case 'directionalBlur':
+      state.blur += pInv * 20
+      state.alpha *= p
+      break
+    case 'radialBlur':
+      state.blur += pInv * 15
+      state.alpha *= p
+      break
+    case 'zoomBlur':
+      state.blur += pInv * 25
+      state.scale *= 1 + pInv * 0.5
+      state.alpha *= p
+      break
+    case 'spinBlur':
+      state.blur += pInv * 15
+      state.rotation += pInv * 45
+      state.alpha *= p
+      break
+
+    /* ── Stretch / Squeeze ── */
+    case 'stretch':
+      state.scale *= 1 + pInv * 0.5
+      state.alpha *= p
+      break
+    case 'squeeze':
+      state.scale *= 1 - pInv * 0.3
+      state.alpha *= p
+      break
+
+    /* ── Easing Tabanlı ── */
+    case 'bounceIn':
+      state.scale *= 0.5 + 0.5 * easeOutBounce(p)
+      state.alpha *= p
+      break
+    case 'bounceOut':
+      state.scale *= 1 + 0.3 * easeInBounce(pInv)
+      state.alpha *= p
+      break
+    case 'elasticIn':
+      state.scale *= 0.8 + 0.2 * easeOutElastic(p)
+      state.alpha *= p
+      break
+    case 'elasticOut':
+      state.scale *= 1 + 0.2 * easeInElastic(pInv)
+      state.alpha *= p
+      break
+    case 'backIn':
+      state.scale *= 0.8 + 0.2 * easeOutBack(p)
+      state.alpha *= p
+      break
+    case 'backOut':
+      state.scale *= 1 + 0.2 * easeInBack(pInv)
+      state.alpha *= p
+      break
+
+    /* ── Super Zoom / Warp ── */
+    case 'superZoom':
+      state.scale *= 1 + pInv * 5
+      state.blur += pInv * 40
+      state.alpha *= p
+      break
+    case 'warpSpeed':
+      state.scale *= 1 + pInv * 10
+      state.blur += pInv * 50
+      state.alpha *= p
+      break
+    case 'hyperspace':
+      state.scale *= 1 + pInv * 20
+      state.blur += pInv * 60
+      state.rotation += pInv * 720
+      state.alpha *= p
+      break
+    case 'tunnel':
+      state.ellipse = p
+      state.scale *= 1 - pInv * 0.9
+      state.alpha *= p
+      break
+    case 'vortex':
+      state.swirl = { p, strength: p * 10, dir: 1 }
+      state.alpha *= p
+      break
+    case 'swirl':
+      state.swirl = { p, strength: p * 8, dir: 1 }
+      state.alpha *= p
+      break
+
+    /* ── Kaleidoskop / Ayna ── */
+    case 'kaleido':
+      state.radial = { p, segments: 8 }
+      break
+    case 'kaleidoSpin':
+      state.radial = { p, segments: 12 }
+      state.rotation += p * 360
+      break
+    case 'mirrorSplit':
+      state.wipe = { dir: 'left', p }
+      break
+    case 'mirrorJoin':
+      state.wipe = { dir: 'left', p }
+      break
+
+    /* ── Bölme (Split) ── */
+    case 'splitVertical':
+      state.wipe = { dir: 'left', p }
+      break
+    case 'splitHorizontal':
+      state.wipe = { dir: 'up', p }
+      break
+    case 'splitDiagonalTL':
+      state.wipe = { dir: 'left', p }
+      break
+    case 'splitDiagonalTR':
+      state.wipe = { dir: 'right', p }
+      break
+    case 'splitDiagonalBL':
+      state.wipe = { dir: 'left', p }
+      break
+    case 'splitDiagonalBR':
+      state.wipe = { dir: 'right', p }
+      break
+    case 'quadSplit':
+      state.mosaic = { p, cells: 4 }
+      break
+    case 'hexSplit':
+      state.mosaic = { p, cells: 6 }
+      break
+    case 'gridFlip':
+      state.flip = { p, axis: 'y', dir: 1 }
+      break
+    case 'gridRotate':
+      state.rotation += p * 90
+      break
+
+    /* ── Parçalama ── */
+    case 'brickWall':
+      state.brickWall = { p, rows: 8, cols: 12 }
+      break
+
+    /* ── Iris ── */
+    case 'irisRound':
+      state.iris = { p, shape: 'round' }
+      break
+    case 'irisSquare':
+      state.iris = { p, shape: 'square' }
+      break
+    case 'irisDiamond':
+      state.iris = { p, shape: 'diamond' }
+      break
+    case 'irisHeart':
+      state.iris = { p, shape: 'heart' }
+      break
+    case 'irisStar':
+      state.iris = { p, shape: 'star' }
+      break
+
+    /* ── Saat / Radial ── */
+    case 'clock':
+      state.clockGeom = { p, reverse: false }
+      break
+    case 'clockReverse':
+      state.clockGeom = { p, reverse: true }
+      break
+    case 'sundial':
+      state.sundial = p
+      break
+    case 'radial':
+      state.radial = { p, segments: 12 }
+      break
+    case 'radialBars':
+      state.radialBars = { p, bars: 16 }
+      break
+    case 'radialWedge':
+      state.radialWedge = { p, wedge: 1 }
+      break
+
+    /* ── Spiral ── */
+    case 'spiral':
+      state.spiralTransition = { p, turns: 2, dir: 1 }
+      break
+    case 'spiralDouble':
+      state.spiralTransition = { p, turns: 4, dir: 1 }
+      break
+    case 'swirlIn':
+      state.swirl = { p, strength: p * 10, dir: 1 }
+      break
+    case 'swirlOut':
+      state.swirl = { p, strength: (1 - p) * 10, dir: -1 }
+      break
+
+    /* ── Twist / Pinch / Bulge ── */
+    case 'twist':
+      state.twist = { p, turns: 2 }
+      break
+    case 'twistIn':
+      state.twist = { p, turns: 2 }
+      break
+    case 'twistOut':
+      state.twist = { p: 1 - p, turns: 2 }
+      break
+    case 'pinch':
+      state.pinch = { p, amount: p * 0.5 }
+      break
+    case 'bulge':
+      state.bulge = { p, amount: p * 0.5 }
+      break
+    case 'magnify':
+      state.magnify = { p, factor: 1 + p * 2 }
+      break
+    case 'demagnify':
+      state.magnify = { p, factor: 1 - p * 0.5 }
+      break
+
+    /* ── Lens Distorsiyon ── */
+    case 'fishEye':
+      state.fishEye = { p, strength: p * 0.8 }
+      break
+    case 'spherize':
+      state.spherize = { p, amount: p * 0.8 }
+      break
+    case 'cylinder':
+      state.cylinder = { p, axis: 'x' }
+      break
+
+    /* ── 3D ── */
+    case 'plane':
+      state.plane3d = { p, rotX: 0, rotY: p * 90 }
+      break
+    case 'cube':
+      state.cube3d = { p, rotX: p * 45, rotY: p * 45, rotZ: 0 }
+      break
+    case 'sphere':
+      state.sphere3d = p
+      break
+    case 'torus':
+      state.torus3d = p
+      break
+    case 'mobius':
+      state.mobius3d = p
+      break
+    case 'klein':
+      state.klein3d = p
+      break
+
+    /* ── Dalga Formları ── */
+    case 'waveWarp':
+      state.waveWarp = { p, amp: p * 30, freq: 3 }
+      break
+    case 'sineWave':
+      state.sineWave = { p, amp: p * 20, freq: 5 }
+      break
+    case 'cosineWave':
+      state.cosineWave = { p, amp: p * 20, freq: 5 }
+      break
+    case 'triangleWave':
+      state.triangleWave = { p, amp: p * 20, freq: 5 }
+      break
+    case 'squareWave':
+      state.squareWave = { p, amp: p * 20, freq: 5 }
+      break
+    case 'sawtoothWave':
+      state.sawtoothWave = { p, amp: p * 20, freq: 5 }
+      break
+
+    /* ── Gürültü / Procedural ── */
+    case 'noise':
+      state.noise = { p, scale: 0.02, octaves: 4 }
+      break
+    case 'fractalNoise':
+      state.fractalNoise = { p, scale: 0.02, octaves: 6 }
+      break
+    case 'turbulence':
+      state.turbulence = { p, scale: 0.02, octaves: 6 }
+      break
+    case 'marble':
+      state.marble = { p, scale: 0.01, veins: 8 }
+      break
+    case 'wood':
+      state.wood = { p, scale: 0.01, rings: 12 }
+      break
+    case 'plasma':
+      state.plasma = { p, speed: 2 }
+      break
+    case 'fire':
+      state.fire = { p, intensity: p }
+      break
+    case 'water':
+      state.water = { p, ripple: p * 0.5 }
+      break
+    case 'smoke':
+      state.smoke = { p, density: p }
+      break
+    case 'clouds':
+      state.clouds = { p, scale: 0.02 }
+      break
+    case 'lightning':
+      state.lightning = { p, bolts: Math.max(1, Math.floor(p * 8)) }
+      break
+    case 'electric':
+      state.electric = { p, arcs: Math.max(1, Math.floor(p * 10)) }
+      break
+    case 'plasmaBall':
+      state.plasmaBall = { p, intensity: p }
+      break
+    case 'tesla':
+      state.tesla = { p, arcs: Math.max(1, Math.floor(p * 12)) }
+      break
+    case 'aurora':
+      state.aurora = { p, bands: 5 }
+      break
+    case 'northernLights':
+      state.northernLights = { p, bands: 7 }
+      break
+    case 'starfield':
+      state.starfield = { p, stars: 200 }
+      break
+    case 'warpDrive':
+      state.warpDrive = { p, streaks: 100 }
+      break
+    case 'hyperspaceTunnel':
+      state.hyperspaceTunnel = { p, rings: 20 }
+      break
+    case 'wormhole':
+      state.wormhole = { p, rings: 15 }
+      break
+    case 'blackHole':
+      state.blackHole = { p, eventHorizon: p * 0.5 }
+      break
+    case 'whiteHole':
+      state.whiteHole = { p, eventHorizon: p * 0.5 }
+      break
+    case 'bigBang':
+      state.bigBang = { p, expansion: p }
+      break
+    case 'supernova':
+      state.supernova = { p, flash: p }
+      break
+    case 'nebula':
+      state.nebula = { p, clouds: 10 }
+      break
+    case 'galaxy':
+      state.galaxy = { p, arms: 4 }
+      break
+    case 'universe':
+      state.universe = { p, scale: p * 100 }
+      break
+
+    /* ── Film / Analog ── */
+    case 'vhs':
+      state.vhs = { p, noise: p * 0.5 }
+      state.scanlines = { p: p * 0.3, spacing: 3 }
+      state.chromaticAberration = { p: p * 0.3, offset: p * 8 }
+      break
+    case 'betamax':
+      state.vhs = { p, noise: p * 0.6 }
+      state.scanlines = { p: p * 0.4, spacing: 2 }
+      state.chromaticAberration = { p: p * 0.4, offset: p * 10 }
+      state.noise = { p: p * 0.2, scale: 0.01, octaves: 3 }
+      break
+    case 'filmLeader':
+      state.filmLeader = { p, count: Math.max(1, Math.floor(p * 10)) }
+      break
+    case 'filmBurn':
+      state.filmBurn = { p, intensity: p }
+      state.flashColor = '#ff8800'
+      state.flashAmount = p * 0.8
+      break
+    case 'filmScratches':
+      state.filmScratches = { p, density: p * 0.5 }
+      break
+    case 'filmDirt':
+      state.filmDirt = { p, density: p * 0.5 }
+      break
+    case 'filmGate':
+      state.filmGate = p
+      break
+    case 'filmWeave':
+      state.filmWeave = { p, amount: p * 0.02 }
+      break
+    case 'filmFlicker':
+      state.filmFlicker = { p, speed: 10 }
+      state.alpha *= 0.8 + 0.2 * Math.sin(p * 20)
+      break
+    case 'cinemaCrop':
+      state.cinemaCrop = { p, ratio: 2.39 }
+      break
+    case 'letterbox':
+      state.letterbox = { p, bars: 2 }
+      break
+    case 'pillarbox':
+      state.pillarbox = { p, bars: 2 }
+      break
+    case 'anamorphic':
+      state.anamorphic = { p, squeeze: p * 0.5 }
+      break
+
+    /* ── Çoklu Ekran ── */
+    case 'splitScreen':
+      state.splitScreen = { p, layout: 'h' }
+      break
+    case 'pictureInPicture':
+      state.pictureInPicture = { p, scale: 0.3 + 0.7 * p }
+      break
+    case 'pictureOutPicture':
+      state.pictureInPicture = { p: 1 - p, scale: 1 - 0.7 * p }
+      break
+    case 'multiScreen':
+      state.collage = { p, count: 4 }
+      break
+    case 'collage':
+      state.collage = { p, count: 9 }
+      break
+
+    /* ── Paper / Origami ── */
+    case 'burn':
+      state.ellipse = 1 - p
+      state.flashColor = '#ff4400'
+      state.flashAmount = p * 0.5
+      break
+    case 'burnFilm':
+      state.filmBurn = { p, intensity: p }
+      state.flashColor = '#ff8800'
+      state.flashAmount = p * 0.6
+      break
+    case 'inkBleed':
+      state.displace = { p, amount: p * 10 }
+      state.blur += p * 5
+      break
+    case 'inkSpread':
+      state.liquid = { p, freq: 2 }
+      state.blur += p * 3
+      break
+    case 'paperTear':
+      state.shatter = { p, pieces: 20 }
+      break
+    case 'crumple':
+      state.displace = { p, amount: p * 30 }
+      state.noise = { p: p * 0.3, scale: 0.01, octaves: 4 }
+      break
+    case 'origami':
+      state.fold = { p, axis: 'x', dir: 1 }
+      break
+    case 'paperFold':
+      state.fold = { p, axis: 'y', dir: 1 }
+      break
   }
+
+  // Yalnızca gelişmiş alanları dolduran geçişler için görünür bir taban
+  // animasyon sağla: aksi halde bu geçişler hiçbir şey yapmıyormuş gibi görünür.
+  const adv =
+    state.mosaic?.p ??
+    state.pixelate?.p ??
+    state.shatter?.p ??
+    state.explode?.p ??
+    state.implode?.p ??
+    state.displace?.p ??
+    state.liquid?.p ??
+    state.wave?.p ??
+    state.flag?.p ??
+    state.pageTurn?.p ??
+    state.cube?.p ??
+    state.flip?.p ??
+    state.fold?.p ??
+    state.prism?.p ??
+    state.rgbShift?.p ??
+    state.colorChannel?.p ??
+    state.sepiaTone?.p ??
+    state.duotone?.p ??
+    state.tritone?.p ??
+    state.gradientMap?.p ??
+    state.threshold?.p ??
+    state.posterize?.p ??
+    state.invert?.p ??
+    state.xray?.p ??
+    state.thermal?.p ??
+    state.nightVision?.p ??
+    state.matrix?.p ??
+    state.hologram?.p ??
+    state.scanlines?.p ??
+    state.vhs?.p ??
+    state.filmLeader?.p ??
+    state.filmBurn?.p ??
+    state.filmScratches?.p ??
+    state.filmDirt?.p ??
+    state.filmWeave?.p ??
+    state.filmFlicker?.p ??
+    state.cinemaCrop?.p ??
+    state.letterbox?.p ??
+    state.anamorphic?.p ??
+    state.splitScreen?.p ??
+    state.pictureInPicture?.p ??
+    state.collage?.p ??
+    state.mosaicTransition?.p ??
+    state.brickWall?.p ??
+    state.curtains?.p ??
+    state.curtainsVertical?.p ??
+    state.spiralTransition?.p ??
+    state.swirl?.p ??
+    state.twist?.p ??
+    state.pinch?.p ??
+    state.bulge?.p ??
+    state.magnify?.p ??
+    state.fishEye?.p ??
+    state.spherize?.p ??
+    state.cylinder?.p ??
+    state.plane3d?.p ??
+    state.cube3d?.p ??
+    state.waveWarp?.p ??
+    state.sineWave?.p ??
+    state.noise?.p ??
+    state.turbulence?.p ??
+    state.marble?.p ??
+    state.wood?.p ??
+    state.plasma?.p ??
+    state.fire?.p ??
+    state.water?.p ??
+    state.smoke?.p ??
+    state.clouds?.p ??
+    state.lightning?.p ??
+    state.electric?.p ??
+    state.aurora?.p ??
+    state.starfield?.p ??
+    state.warpDrive?.p ??
+    state.wormhole?.p ??
+    state.blackHole?.p ??
+    state.universe?.p ??
+    state.sundial ??
+    state.sphere3d ??
+    state.torus3d ??
+    state.mobius3d ??
+    state.klein3d ??
+    state.filmGate ??
+    null
+  const basicVisual =
+    state.alpha !== 1 ||
+    state.scale !== 1 ||
+    state.rotation !== 0 ||
+    state.tx !== 0 ||
+    state.ty !== 0 ||
+    state.blur > 0.01 ||
+    !!state.wipe ||
+    state.circle !== null ||
+    state.rect !== null ||
+    state.ellipse !== null ||
+    state.diamond !== null ||
+    state.heart !== null ||
+    state.star !== null ||
+    !!state.iris ||
+    state.clock !== null ||
+    !!state.clockGeom ||
+    !!state.radial ||
+    state.shutter !== null ||
+    state.venetian !== null
+  if (!basicVisual && adv !== null && adv > 0.001) {
+    const ap = clamp(adv, 0, 1)
+    state.alpha *= 0.05 + 0.95 * ap
+    state.scale *= 0.86 + 0.14 * ap
+    state.blur = Math.max(state.blur, (1 - ap) * 6)
+  }
+}
+
+/* ── Yardımcı Easing Fonksiyonları ── */
+function easeOutBounce(t: number): number {
+  const n1 = 7.5625, d1 = 2.75
+  if (t < 1 / d1) return n1 * t * t
+  if (t < 2 / d1) return n1 * (t -= 1.5 / d1) * t + 0.75
+  if (t < 2.5 / d1) return n1 * (t -= 2.25 / d1) * t + 0.9375
+  return n1 * (t -= 2.625 / d1) * t + 0.984375
+}
+function easeInBounce(t: number): number {
+  return 1 - easeOutBounce(1 - t)
+}
+function easeOutElastic(t: number): number {
+  const c4 = (2 * Math.PI) / 3
+  return t === 0 ? 0 : t === 1 ? 1 : Math.pow(2, -10 * t) * Math.sin((t * 10 - 0.75) * c4) + 1
+}
+function easeInElastic(t: number): number {
+  return 1 - easeOutElastic(1 - t)
+}
+function easeOutBack(t: number): number {
+  const c1 = 1.70158, c3 = c1 + 1
+  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2)
+}
+function easeInBack(t: number): number {
+  const c1 = 1.70158, c3 = c1 + 1
+  return c3 * t * t * t - c1 * t * t
 }
 
 function transitionState(clip: Clip, local: number, w: number, h: number): TransitionState {
@@ -327,12 +1625,130 @@ function transitionState(clip: Clip, local: number, w: number, h: number): Trans
     blur: 0,
     wipe: null,
     circle: null,
+    rect: null,
+    ellipse: null,
+    diamond: null,
+    heart: null,
+    star: null,
+    clock: null,
+    spiral: null,
     flashColor: null,
     flashAmount: 0,
     leak: 0,
     glitch: 0,
     luma: 0,
     roll: 0,
+    shutter: null,
+    venetian: null,
+    bars: null,
+    mosaic: null,
+    pixelate: null,
+    shatter: null,
+    explode: null,
+    implode: null,
+    displace: null,
+    liquid: null,
+    wave: null,
+    flag: null,
+    curl: null,
+    peel: null,
+    pageTurn: null,
+    cube: null,
+    flip: null,
+    fold: null,
+    prism: null,
+    chromaticAberration: null,
+    rgbShift: null,
+    colorChannel: null,
+    sepiaTone: null,
+    duotone: null,
+    tritone: null,
+    gradientMap: null,
+    threshold: null,
+    posterize: null,
+    solarize: null,
+    invert: null,
+    xray: null,
+    thermal: null,
+    nightVision: null,
+    matrix: null,
+    hologram: null,
+    scanlines: null,
+    vhs: null,
+    filmLeader: null,
+    filmBurn: null,
+    filmScratches: null,
+    filmDirt: null,
+    filmGate: null,
+    filmWeave: null,
+    filmFlicker: null,
+    cinemaCrop: null,
+    letterbox: null,
+    pillarbox: null,
+    anamorphic: null,
+    splitScreen: null,
+    pictureInPicture: null,
+    collage: null,
+    mosaicTransition: null,
+    brickWall: null,
+    venetianBlinds: null,
+    blinds: null,
+    curtains: null,
+    curtainsVertical: null,
+    iris: null,
+    clockGeom: null,
+    sundial: null,
+    radial: null,
+    radialBars: null,
+    radialWedge: null,
+    spiralTransition: null,
+    swirl: null,
+    twist: null,
+    pinch: null,
+    bulge: null,
+    magnify: null,
+    fishEye: null,
+    spherize: null,
+    cylinder: null,
+    plane3d: null,
+    cube3d: null,
+    sphere3d: null,
+    torus3d: null,
+    mobius3d: null,
+    klein3d: null,
+    waveWarp: null,
+    sineWave: null,
+    cosineWave: null,
+    triangleWave: null,
+    squareWave: null,
+    sawtoothWave: null,
+    noise: null,
+    fractalNoise: null,
+    turbulence: null,
+    marble: null,
+    wood: null,
+    plasma: null,
+    fire: null,
+    water: null,
+    smoke: null,
+    clouds: null,
+    lightning: null,
+    electric: null,
+    plasmaBall: null,
+    tesla: null,
+    aurora: null,
+    northernLights: null,
+    starfield: null,
+    warpDrive: null,
+    hyperspaceTunnel: null,
+    wormhole: null,
+    blackHole: null,
+    whiteHole: null,
+    bigBang: null,
+    supernova: null,
+    nebula: null,
+    galaxy: null,
+    universe: null,
   }
   applyTransitionToState(
     state,
@@ -351,22 +1767,60 @@ function transitionState(clip: Clip, local: number, w: number, h: number): Trans
   return state
 }
 
+function polyPath(ctx: CanvasRenderingContext2D, pts: Array<[number, number]>): void {
+  if (!pts.length) return
+  ctx.beginPath()
+  ctx.moveTo(pts[0][0], pts[0][1])
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1])
+  ctx.closePath()
+}
+
+function starPoints(cx: number, cy: number, outer: number, inner: number, spikes = 5): Array<[number, number]> {
+  const pts: Array<[number, number]> = []
+  for (let i = 0; i < spikes * 2; i++) {
+    const r = i % 2 === 0 ? outer : inner
+    const a = (Math.PI / spikes) * i - Math.PI / 2
+    pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r])
+  }
+  return pts
+}
+
+function heartPath(ctx: CanvasRenderingContext2D, size: number): void {
+  const s = Math.max(0.1, size)
+  ctx.beginPath()
+  ctx.moveTo(0, s * 0.3)
+  ctx.bezierCurveTo(s * 0.2, -s * 0.08, s * 0.58, -s * 0.08, s * 0.58, s * 0.22)
+  ctx.bezierCurveTo(s * 0.58, s * 0.52, s * 0.16, s * 0.76, 0, s * 0.96)
+  ctx.bezierCurveTo(-s * 0.16, s * 0.76, -s * 0.58, s * 0.52, -s * 0.58, s * 0.22)
+  ctx.bezierCurveTo(-s * 0.58, -s * 0.08, -s * 0.2, -s * 0.08, 0, s * 0.3)
+  ctx.closePath()
+}
+
+function piePath(ctx: CanvasRenderingContext2D, r: number, from: number, to: number): void {
+  ctx.beginPath()
+  ctx.moveTo(0, 0)
+  ctx.arc(0, 0, Math.max(0.1, r), from, to)
+  ctx.closePath()
+}
+
 function applyClipMask(ctx: CanvasRenderingContext2D, ts: TransitionState, w: number, h: number): void {
+  const hw = w / 2
+  const hh = h / 2
   if (ts.wipe) {
     const p = ts.wipe.p
     ctx.beginPath()
     switch (ts.wipe.dir) {
       case 'left':
-        ctx.rect(-w / 2, -h / 2, w * p, h)
+        ctx.rect(-hw, -hh, w * p, h)
         break
       case 'right':
-        ctx.rect(w / 2 - w * p, -h / 2, w * p, h)
+        ctx.rect(hw - w * p, -hh, w * p, h)
         break
       case 'up':
-        ctx.rect(-w / 2, -h / 2, w, h * p)
+        ctx.rect(-hw, -hh, w, h * p)
         break
       case 'down':
-        ctx.rect(-w / 2, h / 2 - h * p, w, h * p)
+        ctx.rect(-hw, hh - h * p, w, h * p)
         break
     }
     ctx.clip()
@@ -375,6 +1829,214 @@ function applyClipMask(ctx: CanvasRenderingContext2D, ts: TransitionState, w: nu
     const r = Math.hypot(w, h) * 0.5 * ts.circle
     ctx.beginPath()
     ctx.arc(0, 0, Math.max(0.1, r), 0, Math.PI * 2)
+    ctx.clip()
+  }
+  if (ts.rect !== null) {
+    const p = Math.max(0.001, ts.rect)
+    ctx.beginPath()
+    ctx.rect(-hw * p, -hh * p, w * p, h * p)
+    ctx.clip()
+  }
+  if (ts.ellipse !== null) {
+    const p = Math.max(0.001, ts.ellipse)
+    ctx.beginPath()
+    ctx.ellipse(0, 0, hw * p, hh * p, 0, 0, Math.PI * 2)
+    ctx.clip()
+  }
+  if (ts.diamond !== null) {
+    const p = Math.max(0.001, ts.diamond)
+    polyPath(ctx, [
+      [0, -hh * p],
+      [hw * p, 0],
+      [0, hh * p],
+      [-hw * p, 0],
+    ])
+    ctx.clip()
+  }
+  if (ts.heart !== null) {
+    heartPath(ctx, Math.max(w, h) * 0.5 * Math.max(0.001, ts.heart))
+    ctx.clip()
+  }
+  if (ts.star !== null) {
+    const p = Math.max(0.001, ts.star)
+    polyPath(ctx, starPoints(0, 0, Math.max(w, h) * 0.55 * p, Math.max(w, h) * 0.24 * p, 5))
+    ctx.clip()
+  }
+  if (ts.iris) {
+    const p = Math.max(0.001, Math.min(1, ts.iris.p))
+    ctx.beginPath()
+    switch (ts.iris.shape) {
+      case 'square':
+        ctx.rect(-hw * p, -hh * p, w * p, h * p)
+        break
+      case 'diamond':
+        polyPath(ctx, [
+          [0, -hh * p],
+          [hw * p, 0],
+          [0, hh * p],
+          [-hw * p, 0],
+        ])
+        break
+      case 'heart':
+        heartPath(ctx, Math.max(w, h) * 0.5 * p)
+        break
+      case 'star':
+        polyPath(ctx, starPoints(0, 0, Math.max(w, h) * 0.55 * p, Math.max(w, h) * 0.24 * p, 5))
+        break
+      default:
+        ctx.arc(0, 0, Math.max(0.1, Math.hypot(w, h) * 0.5 * p), 0, Math.PI * 2)
+        break
+    }
+    ctx.clip()
+  }
+  if (ts.clock !== null) {
+    piePath(ctx, Math.hypot(w, h) * 0.7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(ts.clock, 0, 1))
+    ctx.clip()
+  }
+  if (ts.clockGeom) {
+    const p = clamp(ts.clockGeom.p, 0, 1)
+    if (ts.clockGeom.reverse) piePath(ctx, Math.hypot(w, h) * 0.7, -Math.PI / 2, -Math.PI / 2 - Math.PI * 2 * p)
+    else piePath(ctx, Math.hypot(w, h) * 0.7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p)
+    ctx.clip()
+  }
+  if (ts.spiral !== null) {
+    piePath(ctx, Math.hypot(w, h) * 0.7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(ts.spiral, 0, 1))
+    ctx.clip()
+  }
+  if (ts.spiralTransition) {
+    piePath(ctx, Math.hypot(w, h) * 0.7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(ts.spiralTransition.p, 0, 1))
+    ctx.clip()
+  }
+  if (ts.radial) {
+    const p = clamp(ts.radial.p, 0, 1)
+    const n = Math.max(2, Math.round(ts.radial.segments))
+    ctx.beginPath()
+    for (let i = 0; i < n; i++) {
+      if (i / n > p) continue
+      const a0 = (Math.PI * 2 * i) / n
+      const a1 = (Math.PI * 2 * (i + 0.85)) / n
+      ctx.moveTo(0, 0)
+      ctx.arc(0, 0, Math.hypot(w, h) * 0.7, a0, a1)
+      ctx.closePath()
+    }
+    ctx.clip()
+  }
+  if (ts.radialWedge) {
+    const p = clamp(ts.radialWedge.p, 0, 1)
+    const n = Math.max(2, Math.round(ts.radialWedge.wedge) * 4)
+    ctx.beginPath()
+    for (let i = 0; i < n; i += 2) {
+      if (i / n > p) continue
+      const a0 = (Math.PI * 2 * i) / n
+      const a1 = (Math.PI * 2 * (i + 1)) / n
+      ctx.moveTo(0, 0)
+      ctx.arc(0, 0, Math.hypot(w, h) * 0.7, a0, a1)
+      ctx.closePath()
+    }
+    ctx.clip()
+  }
+  if (ts.shutter !== null) {
+    const p = clamp(ts.shutter, 0, 1)
+    const n = 12
+    ctx.beginPath()
+    for (let i = 0; i < n; i++) {
+      const y0 = -hh + (h * i) / n
+      ctx.rect(-hw, y0, w, (h / n) * p)
+    }
+    ctx.clip()
+  }
+  if (ts.venetian !== null) {
+    const p = clamp(ts.venetian, 0, 1)
+    const n = 14
+    ctx.beginPath()
+    for (let i = 0; i < n; i++) {
+      const x0 = -hw + (w * i) / n
+      ctx.rect(x0, -hh, (w / n) * p, h)
+    }
+    ctx.clip()
+  }
+  if (ts.venetianBlinds) {
+    const p = clamp(ts.venetianBlinds.p, 0, 1)
+    const n = Math.max(2, Math.round(ts.venetianBlinds.slats))
+    ctx.beginPath()
+    for (let i = 0; i < n; i++) {
+      const y0 = -hh + (h * i) / n
+      ctx.rect(-hw, y0, w, (h / n) * p)
+    }
+    ctx.clip()
+  }
+  if (ts.blinds) {
+    const p = clamp(ts.blinds.p, 0, 1)
+    const n = Math.max(2, Math.round(ts.blinds.slats))
+    ctx.beginPath()
+    if (ts.blinds.dir === 'h') {
+      for (let i = 0; i < n; i++) ctx.rect(-hw, -hh + (h * i) / n, w, (h / n) * p)
+    } else {
+      for (let i = 0; i < n; i++) ctx.rect(-hw + (w * i) / n, -hh, (w / n) * p, h)
+    }
+    ctx.clip()
+  }
+  if (ts.bars) {
+    const p = clamp(ts.bars.p, 0, 1)
+    const n = Math.max(1, Math.round(ts.bars.count))
+    ctx.beginPath()
+    for (let i = 0; i < n; i++) {
+      const f = i / n
+      const seg = 1 / n
+      switch (ts.bars.dir) {
+        case 'left':
+          ctx.rect(-hw, -hh + h * f, w * p, h * seg)
+          break
+        case 'right':
+          ctx.rect(-hw, -hh + h * f, w * p, h * seg)
+          break
+        case 'up':
+          ctx.rect(-hw + w * f, -hh, w * seg, h * p)
+          break
+        case 'down':
+          ctx.rect(-hw + w * f, -hh, w * seg, h * p)
+          break
+      }
+    }
+    ctx.clip()
+  }
+  if (ts.brickWall) {
+    const p = clamp(ts.brickWall.p, 0, 1)
+    const rows = Math.max(2, Math.round(ts.brickWall.rows))
+    const cols = Math.max(2, Math.round(ts.brickWall.cols))
+    ctx.beginPath()
+    let idx = 0
+    const total = rows * cols
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        idx++
+        if (idx / total > p) continue
+        const bw = w / cols
+        const bh = h / rows
+        const off = r % 2 === 0 ? 0 : bw / 2
+        ctx.rect(-hw + c * bw + off, -hh + r * bh, bw, bh)
+      }
+    }
+    ctx.clip()
+  }
+  if (ts.curtains) {
+    const p = clamp(ts.curtains.p, 0, 1)
+    const panels = Math.max(2, Math.round(ts.curtains.panels))
+    ctx.beginPath()
+    for (let i = 0; i < panels; i++) {
+      const pw = w / panels
+      ctx.rect(-hw + i * pw + (pw * (1 - p)) / 2, -hh, pw * p, h)
+    }
+    ctx.clip()
+  }
+  if (ts.curtainsVertical) {
+    const p = clamp(ts.curtainsVertical.p, 0, 1)
+    const panels = Math.max(2, Math.round(ts.curtainsVertical.panels))
+    ctx.beginPath()
+    for (let i = 0; i < panels; i++) {
+      const ph = h / panels
+      ctx.rect(-hw, -hh + i * ph + (ph * (1 - p)) / 2, w, ph * p)
+    }
     ctx.clip()
   }
 }
@@ -420,6 +2082,172 @@ function effectFilterCss(effects: ClipEffect[]): string {
         break
       case 'neon':
         parts.push(`saturate(${(1 + Number(effectParam(e, 'amount', 0.5)) * 0.7).toFixed(3)})`)
+        break
+      case 'exposure':
+      case 'exposureCompensation': {
+        const ev = Number(effectParam(e, 'amount', 0))
+        parts.push(`brightness(${clamp(Math.pow(2, ev), 0.1, 4).toFixed(3)})`)
+        break
+      }
+      case 'contrast':
+        parts.push(`contrast(${clamp(Number(effectParam(e, 'amount', 1)), 0, 4).toFixed(3)})`)
+        break
+      case 'saturation':
+        parts.push(`saturate(${clamp(Number(effectParam(e, 'amount', 1)), 0, 4).toFixed(3)})`)
+        break
+      case 'vibrance': {
+        const v = Number(effectParam(e, 'amount', 0.3))
+        parts.push(`saturate(${clamp(1 + v * 0.7, 0, 4).toFixed(3)})`)
+        break
+      }
+      case 'highlights': {
+        const h = Number(effectParam(e, 'amount', 0))
+        parts.push(`brightness(${clamp(1 + h * 0.18, 0.2, 3).toFixed(3)})`)
+        break
+      }
+      case 'shadows': {
+        const s = Number(effectParam(e, 'amount', 0))
+        parts.push(`brightness(${clamp(1 + s * 0.14, 0.2, 3).toFixed(3)})`)
+        parts.push(`contrast(${clamp(1 - s * 0.08, 0.2, 3).toFixed(3)})`)
+        break
+      }
+      case 'whites': {
+        const w = Number(effectParam(e, 'amount', 0))
+        parts.push(`contrast(${clamp(1 + w * 0.12, 0.2, 3).toFixed(3)})`)
+        parts.push(`brightness(${clamp(1 + w * 0.08, 0.2, 3).toFixed(3)})`)
+        break
+      }
+      case 'blacks': {
+        const b = Number(effectParam(e, 'amount', 0))
+        parts.push(`contrast(${clamp(1 - b * 0.12, 0.2, 3).toFixed(3)})`)
+        parts.push(`brightness(${clamp(1 + b * 0.06, 0.2, 3).toFixed(3)})`)
+        break
+      }
+      case 'clarity':
+      case 'texture': {
+        const c = Number(effectParam(e, 'amount', 0.3))
+        parts.push(`contrast(${clamp(1 + c * 0.28, 0.2, 3).toFixed(3)})`)
+        break
+      }
+      case 'dehaze': {
+        const d = Number(effectParam(e, 'amount', 0.3))
+        parts.push(`contrast(${clamp(1 + d * 0.42, 0.2, 3).toFixed(3)})`)
+        parts.push(`saturate(${clamp(1 + d * 0.28, 0, 3).toFixed(3)})`)
+        break
+      }
+      case 'hueShift':
+        parts.push(`hue-rotate(${Number(effectParam(e, 'degrees', 0)).toFixed(2)}deg)`)
+        break
+      case 'colorize': {
+        const hue = Number(effectParam(e, 'hue', 210))
+        const sat = Number(effectParam(e, 'saturation', 0.5))
+        const light = Number(effectParam(e, 'lightness', 0))
+        parts.push('grayscale(1)')
+        parts.push(`sepia(${clamp(sat + 0.15, 0, 1).toFixed(3)})`)
+        parts.push(`hue-rotate(${(hue - 40).toFixed(1)}deg)`)
+        parts.push(`saturate(${clamp(1 + sat * 2.2, 0, 4).toFixed(3)})`)
+        parts.push(`brightness(${clamp(1 + light * 0.3, 0.2, 3).toFixed(3)})`)
+        break
+      }
+      case 'whiteBalance': {
+        const temp = Number(effectParam(e, 'temperature', 0))
+        const tint = Number(effectParam(e, 'tint', 0))
+        if (Math.abs(temp) > 0.01 || Math.abs(tint) > 0.01) {
+          parts.push(`hue-rotate(${(temp * 0.16 + tint * 0.12).toFixed(2)}deg)`)
+          parts.push(`saturate(${clamp(1 + Math.abs(tint) / 500, 0, 2).toFixed(3)})`)
+        }
+        break
+      }
+      case 'selectiveColor': {
+        const hue = Number(effectParam(e, 'hue', 0))
+        const sat = Number(effectParam(e, 'saturation', 0))
+        if (Math.abs(hue) > 0.01) parts.push(`hue-rotate(${hue.toFixed(1)}deg)`)
+        if (Math.abs(sat) > 0.01) parts.push(`saturate(${clamp(1 + sat, 0, 3).toFixed(3)})`)
+        break
+      }
+      case 'levels': {
+        const inBlack = Number(effectParam(e, 'inBlack', 0)) / 255
+        const inWhite = Number(effectParam(e, 'inWhite', 255)) / 255
+        const gamma = Number(effectParam(e, 'inGamma', 1))
+        const span = Math.max(0.02, inWhite - inBlack)
+        parts.push(`contrast(${clamp(1 / span, 0.3, 3).toFixed(3)})`)
+        parts.push(`brightness(${clamp(Math.pow(1 - inBlack, 0.6) / Math.pow(gamma, 0.35), 0.2, 3).toFixed(3)})`)
+        break
+      }
+      case 'colorBalance': {
+        const r = Number(effectParam(e, 'midtonesR', 0))
+        const g = Number(effectParam(e, 'midtonesG', 0))
+        const b = Number(effectParam(e, 'midtonesB', 0))
+        const shift = (b - r) * 40 + (g - r) * 14
+        if (Math.abs(shift) > 0.01) parts.push(`hue-rotate(${shift.toFixed(2)}deg)`)
+        break
+      }
+      case 'colorGrade': {
+        const gr = Number(effectParam(e, 'gammaR', 1))
+        const gg = Number(effectParam(e, 'gammaG', 1))
+        const gb = Number(effectParam(e, 'gammaB', 1))
+        const shift = (gb - gr) * 40 + (gg - gr) * 14
+        if (Math.abs(shift) > 0.01) parts.push(`hue-rotate(${shift.toFixed(2)}deg)`)
+        break
+      }
+      case 'channelMixer': {
+        const rr = Number(effectParam(e, 'redR', 1))
+        const gg = Number(effectParam(e, 'greenG', 1))
+        const bb = Number(effectParam(e, 'blueB', 1))
+        const avg = (rr + gg + bb) / 3
+        parts.push(`saturate(${clamp(avg, 0, 3).toFixed(3)})`)
+        break
+      }
+      case 'sketch':
+        parts.push('grayscale(1)')
+        parts.push('contrast(1.5)')
+        parts.push('brightness(1.15)')
+        break
+      case 'charcoal':
+        parts.push('grayscale(1)')
+        parts.push('contrast(1.9)')
+        parts.push('brightness(0.9)')
+        break
+      case 'comic':
+        parts.push('saturate(1.7)')
+        parts.push('contrast(1.4)')
+        break
+      case 'manga':
+        parts.push('grayscale(1)')
+        parts.push('contrast(1.7)')
+        break
+      case 'celShade':
+        parts.push('saturate(1.35)')
+        parts.push('contrast(1.28)')
+        break
+      case 'oilPaint':
+        parts.push('blur(1px)')
+        parts.push('saturate(1.35)')
+        parts.push('contrast(1.12)')
+        break
+      case 'watercolor':
+        parts.push('blur(2px)')
+        parts.push('saturate(1.3)')
+        parts.push('brightness(1.06)')
+        break
+      case 'inkWash':
+        parts.push('grayscale(0.7)')
+        parts.push('contrast(1.3)')
+        break
+      case 'halftone':
+      case 'halftoneCMYK':
+        parts.push('grayscale(0.6)')
+        parts.push('contrast(1.45)')
+        break
+      case 'ascii':
+      case 'lowPoly':
+      case 'voronoi':
+      case 'pointillize':
+      case 'stipple':
+      case 'crystallize':
+        parts.push('blur(0.6px)')
+        parts.push('contrast(1.35)')
+        parts.push('saturate(1.2)')
         break
     }
   }
@@ -954,6 +2782,7 @@ export class Renderer {
       const amount = clamp(Number(effectParam(e, 'amount', 0.5)), 0, 1)
       switch (e.type) {
         case 'glow':
+        case 'halation':
           paintGlow(
             ctx,
             w,
@@ -964,12 +2793,16 @@ export class Renderer {
           )
           break
         case 'bloom':
+        case 'bloomSoft':
+        case 'bloomIntense':
           paintGlow(ctx, w, h, amount * 0.65, Number(effectParam(e, 'radius', 22)), '#ffffff')
           break
         case 'neon':
+        case 'neonOutline':
           paintGlow(ctx, w, h, amount * 0.7, 20, String(effectParam(e, 'color', '#22d3ee')))
           break
-        case 'vignette': {
+        case 'vignette':
+        case 'vignetteColor': {
           const size = clamp(Number(effectParam(e, 'size', 0.55)), 0.1, 1)
           ctx.save()
           ctx.globalCompositeOperation = 'source-over'
@@ -983,9 +2816,16 @@ export class Renderer {
           break
         }
         case 'lightLeak':
+        case 'lightLeakMulti':
+        case 'lensFlare':
+        case 'anamorphicFlare':
+        case 'godRays':
           paintLightLeak(ctx, w, h, amount, Number(effectParam(e, 'hue', 30)))
           break
         case 'grain':
+        case 'grainFine':
+        case 'grainHeavy':
+        case 'grainColor':
           paintGrain(ctx, w, h, amount, Number(effectParam(e, 'size', 2)), Math.floor(time * 12))
           break
         case 'oldFilm': {
@@ -1003,9 +2843,11 @@ export class Renderer {
           break
         }
         case 'scanlines':
+        case 'scanlinesColor':
           paintScanlines(ctx, w, h, amount, Number(effectParam(e, 'spacing', 5)))
           break
-        case 'vhs': {
+        case 'vhs':
+        case 'vhsHeavy': {
           paintScanlines(ctx, w, h, amount * 0.7, 4)
           paintGrain(ctx, w, h, amount * 0.5, 2, Math.floor(time * 20))
           ctx.save()
@@ -1016,7 +2858,9 @@ export class Renderer {
           ctx.restore()
           break
         }
-        case 'pixelate': {
+        case 'pixelate':
+        case 'mosaic':
+        case 'pixelateRect': {
           const amt = clamp(amount, 0, 1)
           const factor = 1 + Math.round(amt * 42)
           const sw = Math.max(1, Math.round(w / factor))
@@ -1074,7 +2918,10 @@ export class Renderer {
           ctx.restore()
           break
         }
-        case 'glitch': {
+        case 'glitch':
+        case 'glitchBlocks':
+        case 'glitchRGB':
+        case 'glitchSlice': {
           const rnd = seeded(Math.floor(time * 16) + 11)
           this.copyToScratch(this.layer, w, h)
           ctx.save()
@@ -1274,26 +3121,111 @@ function applyTextAnimation(
       state.alpha *= p
       break
     case 'slideUp':
+    case 'slideInUp':
       state.ty += (1 - p) * fontSize * 0.9
       state.alpha *= p
       break
     case 'slideDown':
+    case 'slideInDown':
       state.ty -= (1 - p) * fontSize * 0.9
       state.alpha *= p
       break
     case 'slideLeft':
+    case 'slideInLeft':
+    case 'slideOutLeft':
       state.tx += (1 - p) * fontSize * 2.2
       state.alpha *= p
       break
     case 'slideRight':
+    case 'slideInRight':
+    case 'slideOutRight':
       state.tx -= (1 - p) * fontSize * 2.2
       state.alpha *= p
       break
+    case 'slideOutUp':
+      state.ty -= (1 - p) * fontSize * 0.9
+      state.alpha *= p
+      break
+    case 'slideOutDown':
+      state.ty += (1 - p) * fontSize * 0.9
+      state.alpha *= p
+      break
+    case 'slideUpFade':
+    case 'fadeInUp':
+      state.ty += (1 - p) * fontSize * 1.4
+      state.alpha *= p
+      break
+    case 'slideDownFade':
+    case 'fadeInDown':
+      state.ty -= (1 - p) * fontSize * 1.4
+      state.alpha *= p
+      break
+    case 'slideLeftFade':
+    case 'fadeInLeft':
+      state.tx += (1 - p) * fontSize * 2.6
+      state.alpha *= p
+      break
+    case 'slideRightFade':
+    case 'fadeInRight':
+      state.tx -= (1 - p) * fontSize * 2.6
+      state.alpha *= p
+      break
+    case 'fadeOutUp':
+      state.ty -= (1 - p) * fontSize * 1.4
+      state.alpha *= p
+      break
+    case 'fadeOutDown':
+      state.ty += (1 - p) * fontSize * 1.4
+      state.alpha *= p
+      break
+    case 'fadeOutLeft':
+      state.tx -= (1 - p) * fontSize * 2.6
+      state.alpha *= p
+      break
+    case 'fadeOutRight':
+      state.tx += (1 - p) * fontSize * 2.6
+      state.alpha *= p
+      break
     case 'pop':
+    case 'scale':
+    case 'zoom':
       state.scale *= 0.7 + 0.3 * easeOutBack(p)
       state.alpha *= Math.min(1, p * 1.8)
       break
+    case 'zoomFade':
+    case 'zoomInCenter':
+      state.scale *= 0.55 + 0.45 * easeOutCubic(p)
+      state.alpha *= p
+      break
+    case 'zoomOutCenter':
+      state.scale *= 1 + 0.45 * (1 - p)
+      state.alpha *= p
+      break
+    case 'zoomInUp':
+    case 'zoomInDown':
+    case 'zoomInLeft':
+    case 'zoomInRight':
+      state.scale *= 0.5 + 0.5 * easeOutCubic(p)
+      state.alpha *= p
+      if (kind === 'zoomInUp') state.ty += (1 - p) * fontSize * 0.8
+      if (kind === 'zoomInDown') state.ty -= (1 - p) * fontSize * 0.8
+      if (kind === 'zoomInLeft') state.tx += (1 - p) * fontSize
+      if (kind === 'zoomInRight') state.tx -= (1 - p) * fontSize
+      break
+    case 'zoomOutUp':
+    case 'zoomOutDown':
+    case 'zoomOutLeft':
+    case 'zoomOutRight':
+      state.scale *= 1 + 0.5 * (1 - p)
+      state.alpha *= p
+      if (kind === 'zoomOutUp') state.ty -= (1 - p) * fontSize * 0.8
+      if (kind === 'zoomOutDown') state.ty += (1 - p) * fontSize * 0.8
+      if (kind === 'zoomOutLeft') state.tx -= (1 - p) * fontSize
+      if (kind === 'zoomOutRight') state.tx += (1 - p) * fontSize
+      break
     case 'blur':
+    case 'blurIn':
+    case 'blurOut':
       state.blur += (1 - p) * 18
       state.alpha *= p
       break
@@ -1301,9 +3233,145 @@ function applyTextAnimation(
       state.scale *= 0.55 + 0.45 * easeOutBack(p)
       state.alpha *= Math.min(1, p * 2)
       break
+    case 'bounceIn':
+    case 'bounceInUp':
+    case 'bounceInDown':
+    case 'bounceInLeft':
+    case 'bounceInRight':
+      state.scale *= 0.3 + 0.7 * easeOutBounce(p)
+      state.alpha *= Math.min(1, p * 2)
+      break
+    case 'bounceOut':
+    case 'bounceOutUp':
+    case 'bounceOutDown':
+    case 'bounceOutLeft':
+    case 'bounceOutRight':
+      state.scale *= 0.4 + 0.6 * easeOutBounce(p)
+      state.alpha *= p
+      break
+    case 'elastic':
+      state.scale *= 0.2 + 0.8 * easeOutElastic(p)
+      state.alpha *= Math.min(1, p * 2)
+      break
     case 'neon':
       state.neon = Math.max(state.neon, p)
       state.alpha *= p
+      break
+    case 'flip':
+    case 'flipX':
+    case 'flipInX':
+    case 'flipOutX':
+      state.rotation += (1 - p) * 80
+      state.scale *= 0.3 + 0.7 * p
+      state.alpha *= p
+      break
+    case 'flipY':
+    case 'flipInY':
+    case 'flipOutY':
+      state.rotation -= (1 - p) * 80
+      state.scale *= 0.3 + 0.7 * p
+      state.alpha *= p
+      break
+    case 'rotate':
+    case 'rotateIn':
+    case 'rotateOut':
+      state.rotation += (1 - p) * 180
+      state.alpha *= p
+      break
+    case 'rotateInUpLeft':
+    case 'rotateOutDownRight':
+      state.rotation += (1 - p) * 90
+      state.tx += (1 - p) * fontSize * 0.8
+      state.ty -= (1 - p) * fontSize * 0.8
+      state.alpha *= p
+      break
+    case 'rotateInUpRight':
+    case 'rotateOutDownLeft':
+      state.rotation -= (1 - p) * 90
+      state.tx -= (1 - p) * fontSize * 0.8
+      state.ty -= (1 - p) * fontSize * 0.8
+      state.alpha *= p
+      break
+    case 'rotateInDownLeft':
+    case 'rotateOutUpRight':
+      state.rotation += (1 - p) * 90
+      state.tx += (1 - p) * fontSize * 0.8
+      state.ty += (1 - p) * fontSize * 0.8
+      state.alpha *= p
+      break
+    case 'rotateInDownRight':
+    case 'rotateOutUpLeft':
+      state.rotation -= (1 - p) * 90
+      state.tx -= (1 - p) * fontSize * 0.8
+      state.ty += (1 - p) * fontSize * 0.8
+      state.alpha *= p
+      break
+    case 'hinge':
+    case 'hingeIn':
+    case 'hingeOut':
+      state.rotation += (1 - p) * 35
+      state.ty -= (1 - p) * fontSize * 0.3
+      state.alpha *= p
+      break
+    case 'jackIn':
+    case 'jackInBox':
+      state.rotation += (1 - p) * 30
+      state.scale *= 0.2 + 0.8 * easeOutBack(p)
+      state.alpha *= Math.min(1, p * 2)
+      break
+    case 'rollIn':
+    case 'rollInLeft':
+    case 'rollOutRight':
+      state.rotation += (1 - p) * 120
+      state.tx += (1 - p) * fontSize * 2
+      state.alpha *= p
+      break
+    case 'rollOut':
+    case 'rollInRight':
+    case 'rollOutLeft':
+      state.rotation -= (1 - p) * 120
+      state.tx -= (1 - p) * fontSize * 2
+      state.alpha *= p
+      break
+    case 'lightSpeed':
+      state.tx += (1 - p) * fontSize * 3
+      state.rotation += (1 - p) * 12
+      state.alpha *= p
+      break
+    case 'perspectiveLeft':
+    case 'perspectiveRight':
+      state.rotation += (kind === 'perspectiveLeft' ? 1 : -1) * (1 - p) * 45
+      state.tx += (kind === 'perspectiveLeft' ? 1 : -1) * (1 - p) * fontSize * 1.2
+      state.alpha *= p
+      break
+    case 'perspectiveUp':
+    case 'perspectiveDown':
+      state.rotation += (kind === 'perspectiveUp' ? -1 : 1) * (1 - p) * 35
+      state.ty += (kind === 'perspectiveUp' ? 1 : -1) * (1 - p) * fontSize
+      state.alpha *= p
+      break
+    case 'swing':
+    case 'wobble':
+      state.rotation += Math.sin((1 - p) * Math.PI * 3) * 12
+      state.alpha *= Math.min(1, p * 1.6)
+      break
+    case 'shake':
+      state.tx += Math.sin(p * Math.PI * 8) * fontSize * 0.06
+      state.alpha *= p
+      break
+    case 'pulse':
+    case 'heartbeat':
+      state.scale *= 0.9 + 0.1 * Math.sin(p * Math.PI * 2)
+      state.alpha *= p
+      break
+    case 'karaoke':
+    case 'karaokePop':
+    case 'karaokeSlide':
+    case 'karaokeFade':
+    case 'karaokeScale':
+    case 'karaokeBounce':
+      state.alpha *= p
+      if (kind === 'karaokeScale' || kind === 'karaokePop') state.scale *= 0.92 + 0.08 * p
       break
     case 'wave':
     case 'typewriter':

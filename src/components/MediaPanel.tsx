@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+﻿import { useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
   Circle,
@@ -32,47 +32,121 @@ import { formatDurationShort } from '../lib/time'
 import type { TextAnimation, TransitionKind } from '../types'
 import { Button, Slider } from './ui'
 
-const TRANSITIONS: Array<{ kind: TransitionKind; label: string; hint: string }> = [
-  { kind: 'none', label: 'Yok', hint: 'Geçiş yok' },
-  { kind: 'fade', label: 'Karartma', hint: 'Yumuşak fade' },
-  { kind: 'slideLeft', label: 'Soldan kay', hint: 'Soldan girer' },
-  { kind: 'slideRight', label: 'Sağdan kay', hint: 'Sağdan girer' },
-  { kind: 'slideUp', label: 'Aşağıdan kay', hint: 'Aşağıdan girer' },
-  { kind: 'slideDown', label: 'Yukarıdan kay', hint: 'Yukarıdan girer' },
-  { kind: 'wipeLeft', label: 'Soldan aç', hint: 'Soldan açılır' },
-  { kind: 'wipeRight', label: 'Sağdan aç', hint: 'Sağdan açılır' },
-  { kind: 'wipeUp', label: 'Yukarı aç', hint: 'Yukarı doğru açılır' },
-  { kind: 'wipeDown', label: 'Aşağı aç', hint: 'Aşağı doğru açılır' },
-  { kind: 'zoomIn', label: 'Zoom in', hint: 'Yakınlaşarak gelir' },
-  { kind: 'zoomOut', label: 'Zoom out', hint: 'Uzaklaşarak gelir' },
-  { kind: 'blur', label: 'Bulanık', hint: 'Bulanıktan netleşir' },
-  { kind: 'circle', label: 'Daire', hint: 'Daire şeklinde açılır' },
-  { kind: 'spin', label: 'Dönüş', hint: 'Dönerek gelir' },
-  { kind: 'dissolve', label: 'Çözülme', hint: 'Yumuşak film çözülmesi' },
-  { kind: 'whipLeft', label: 'Whip Sol', hint: 'Hızlı kamera savurma' },
-  { kind: 'whipRight', label: 'Whip Sağ', hint: 'Hızlı kamera savurma' },
-  { kind: 'flashWhite', label: 'Beyaz Flaş', hint: 'Parlak flaş patlaması' },
-  { kind: 'flashBlack', label: 'Siyah Flaş', hint: 'Karanlık flaş' },
-  { kind: 'glitchCut', label: 'Glitch Kesme', hint: 'Dijital bozulma' },
-  { kind: 'lightLeak', label: 'Işık Sızıntısı', hint: 'Sıcak film ışığı' },
-  { kind: 'crossZoom', label: 'Cross Zoom', hint: 'Çapraz zoom geçişi' },
-  { kind: 'lumaFade', label: 'Luma Kararma', hint: 'Parlaklıkla kararma' },
-  { kind: 'filmRoll', label: 'Film Şeridi', hint: 'Film makarası etkisi' },
-]
+import { TRANSITIONS, TRANSITION_CATEGORIES } from '../lib/transitions'
 
-const TEXT_ANIMATIONS: Array<{ id: TextAnimation; label: string }> = [
-  { id: 'none', label: 'Yok' },
-  { id: 'fade', label: 'Belirme' },
-  { id: 'slideUp', label: 'Yukarı kay' },
-  { id: 'slideDown', label: 'Aşağı kay' },
-  { id: 'slideLeft', label: 'Soldan kay' },
-  { id: 'slideRight', label: 'Sağdan kay' },
-  { id: 'pop', label: 'Pop' },
-  { id: 'typewriter', label: 'Daktilo' },
-  { id: 'blur', label: 'Bulanık' },
-  { id: 'bounce', label: 'Zıpla' },
-  { id: 'wave', label: 'Dalga' },
-  { id: 'neon', label: 'Neon' },
+const TEXT_ANIMATIONS: Array<{ id: TextAnimation; label: string; category: string }> = [
+  { id: 'none', label: 'Yok', category: 'Temel' },
+  { id: 'fade', label: 'Belirme', category: 'Temel' },
+  { id: 'pop', label: 'Pop', category: 'Temel' },
+  { id: 'scale', label: 'Ölçek', category: 'Temel' },
+  { id: 'typewriter', label: 'Daktilo', category: 'Temel' },
+  { id: 'blur', label: 'Bulanık', category: 'Temel' },
+  { id: 'neon', label: 'Neon', category: 'Temel' },
+  { id: 'wave', label: 'Dalga', category: 'Temel' },
+  { id: 'bounce', label: 'Zıpla', category: 'Temel' },
+  { id: 'elastic', label: 'Elastik', category: 'Temel' },
+
+  { id: 'slideUp', label: 'Yukarı kay', category: 'Kaydırma' },
+  { id: 'slideDown', label: 'Aşağı kay', category: 'Kaydırma' },
+  { id: 'slideLeft', label: 'Soldan kay', category: 'Kaydırma' },
+  { id: 'slideRight', label: 'Sağdan kay', category: 'Kaydırma' },
+  { id: 'slideInUp', label: 'Yukarıdan gir', category: 'Kaydırma' },
+  { id: 'slideInDown', label: 'Aşağıdan gir', category: 'Kaydırma' },
+  { id: 'slideInLeft', label: 'Soldan gir', category: 'Kaydırma' },
+  { id: 'slideInRight', label: 'Sağdan gir', category: 'Kaydırma' },
+  { id: 'slideOutUp', label: 'Yukarı çık', category: 'Kaydırma' },
+  { id: 'slideOutDown', label: 'Aşağı çık', category: 'Kaydırma' },
+  { id: 'slideOutLeft', label: 'Sola çık', category: 'Kaydırma' },
+  { id: 'slideOutRight', label: 'Sağa çık', category: 'Kaydırma' },
+
+  { id: 'slideUpFade', label: 'Yukarı + fade', category: 'Fade' },
+  { id: 'slideDownFade', label: 'Aşağı + fade', category: 'Fade' },
+  { id: 'slideLeftFade', label: 'Soldan + fade', category: 'Fade' },
+  { id: 'slideRightFade', label: 'Sağdan + fade', category: 'Fade' },
+  { id: 'fadeInUp', label: 'Fade yukarı', category: 'Fade' },
+  { id: 'fadeInDown', label: 'Fade aşağı', category: 'Fade' },
+  { id: 'fadeInLeft', label: 'Fade soldan', category: 'Fade' },
+  { id: 'fadeInRight', label: 'Fade sağdan', category: 'Fade' },
+  { id: 'fadeOutUp', label: 'Fade çık yukarı', category: 'Fade' },
+  { id: 'fadeOutDown', label: 'Fade çık aşağı', category: 'Fade' },
+  { id: 'fadeOutLeft', label: 'Fade çık sol', category: 'Fade' },
+  { id: 'fadeOutRight', label: 'Fade çık sağ', category: 'Fade' },
+
+  { id: 'zoom', label: 'Zoom', category: 'Zoom' },
+  { id: 'zoomFade', label: 'Zoom + fade', category: 'Zoom' },
+  { id: 'zoomInCenter', label: 'Merkezden büyü', category: 'Zoom' },
+  { id: 'zoomOutCenter', label: 'Merkezden küçül', category: 'Zoom' },
+  { id: 'zoomInUp', label: 'Zoom yukarı', category: 'Zoom' },
+  { id: 'zoomInDown', label: 'Zoom aşağı', category: 'Zoom' },
+  { id: 'zoomInLeft', label: 'Zoom soldan', category: 'Zoom' },
+  { id: 'zoomInRight', label: 'Zoom sağdan', category: 'Zoom' },
+  { id: 'zoomOutUp', label: 'Zoom çık yukarı', category: 'Zoom' },
+  { id: 'zoomOutDown', label: 'Zoom çık aşağı', category: 'Zoom' },
+  { id: 'zoomOutLeft', label: 'Zoom çık sol', category: 'Zoom' },
+  { id: 'zoomOutRight', label: 'Zoom çık sağ', category: 'Zoom' },
+
+  { id: 'bounceIn', label: 'Bounce gir', category: 'Bounce' },
+  { id: 'bounceInUp', label: 'Bounce yukarı', category: 'Bounce' },
+  { id: 'bounceInDown', label: 'Bounce aşağı', category: 'Bounce' },
+  { id: 'bounceInLeft', label: 'Bounce soldan', category: 'Bounce' },
+  { id: 'bounceInRight', label: 'Bounce sağdan', category: 'Bounce' },
+  { id: 'bounceOut', label: 'Bounce çık', category: 'Bounce' },
+  { id: 'bounceOutUp', label: 'Bounce çık yukarı', category: 'Bounce' },
+  { id: 'bounceOutDown', label: 'Bounce çık aşağı', category: 'Bounce' },
+  { id: 'bounceOutLeft', label: 'Bounce çık sol', category: 'Bounce' },
+  { id: 'bounceOutRight', label: 'Bounce çık sağ', category: 'Bounce' },
+
+  { id: 'flip', label: 'Flip', category: 'Flip' },
+  { id: 'flipX', label: 'Flip X', category: 'Flip' },
+  { id: 'flipY', label: 'Flip Y', category: 'Flip' },
+  { id: 'flipInX', label: 'Flip X gir', category: 'Flip' },
+  { id: 'flipInY', label: 'Flip Y gir', category: 'Flip' },
+  { id: 'flipOutX', label: 'Flip X çık', category: 'Flip' },
+  { id: 'flipOutY', label: 'Flip Y çık', category: 'Flip' },
+
+  { id: 'rotate', label: 'Döndür', category: 'Dönüş' },
+  { id: 'rotateIn', label: 'Dönerek gir', category: 'Dönüş' },
+  { id: 'rotateOut', label: 'Dönerek çık', category: 'Dönüş' },
+  { id: 'rotateInUpLeft', label: 'Sol üstten dön', category: 'Dönüş' },
+  { id: 'rotateInUpRight', label: 'Sağ üstten dön', category: 'Dönüş' },
+  { id: 'rotateInDownLeft', label: 'Sol alttan dön', category: 'Dönüş' },
+  { id: 'rotateInDownRight', label: 'Sağ alttan dön', category: 'Dönüş' },
+  { id: 'rotateOutUpLeft', label: 'Sol üste dön', category: 'Dönüş' },
+  { id: 'rotateOutUpRight', label: 'Sağ üste dön', category: 'Dönüş' },
+  { id: 'rotateOutDownLeft', label: 'Sol alta dön', category: 'Dönüş' },
+  { id: 'rotateOutDownRight', label: 'Sağ alta dön', category: 'Dönüş' },
+
+  { id: 'hinge', label: 'Menteşe', category: 'Özel' },
+  { id: 'hingeIn', label: 'Menteşe gir', category: 'Özel' },
+  { id: 'hingeOut', label: 'Menteşe çık', category: 'Özel' },
+  { id: 'jackIn', label: 'Jack in', category: 'Özel' },
+  { id: 'jackInBox', label: 'Jack in box', category: 'Özel' },
+  { id: 'rollIn', label: 'Yuvarlan gir', category: 'Özel' },
+  { id: 'rollOut', label: 'Yuvarlan çık', category: 'Özel' },
+  { id: 'rollInLeft', label: 'Soldan yuvarlan', category: 'Özel' },
+  { id: 'rollInRight', label: 'Sağdan yuvarlan', category: 'Özel' },
+  { id: 'rollOutLeft', label: 'Sola yuvarlan', category: 'Özel' },
+  { id: 'rollOutRight', label: 'Sağa yuvarlan', category: 'Özel' },
+  { id: 'lightSpeed', label: 'Işık hızı', category: 'Özel' },
+  { id: 'perspectiveLeft', label: 'Perspektif sol', category: 'Özel' },
+  { id: 'perspectiveRight', label: 'Perspektif sağ', category: 'Özel' },
+  { id: 'perspectiveUp', label: 'Perspektif yukarı', category: 'Özel' },
+  { id: 'perspectiveDown', label: 'Perspektif aşağı', category: 'Özel' },
+
+  { id: 'blurIn', label: 'Bulanık gir', category: 'Blur' },
+  { id: 'blurOut', label: 'Bulanık çık', category: 'Blur' },
+  { id: 'swing', label: 'Sallan', category: 'Hareket' },
+  { id: 'shake', label: 'Titre', category: 'Hareket' },
+  { id: 'wobble', label: 'Yalpa', category: 'Hareket' },
+  { id: 'pulse', label: 'Nabız', category: 'Hareket' },
+  { id: 'heartbeat', label: 'Kalp atışı', category: 'Hareket' },
+
+  { id: 'karaoke', label: 'Karaoke', category: 'Karaoke' },
+  { id: 'karaokePop', label: 'Karaoke pop', category: 'Karaoke' },
+  { id: 'karaokeSlide', label: 'Karaoke kay', category: 'Karaoke' },
+  { id: 'karaokeFade', label: 'Karaoke fade', category: 'Karaoke' },
+  { id: 'karaokeScale', label: 'Karaoke ölçek', category: 'Karaoke' },
+  { id: 'karaokeBounce', label: 'Karaoke zıpla', category: 'Karaoke' },
 ]
 
 function AssetRow({ id }: { id: string }) {
@@ -152,6 +226,7 @@ export function MediaPanel() {
   const [fxCategory, setFxCategory] = useState<EffectCategory | 'all'>('all')
   const [transitionSide, setTransitionSide] = useState<'in' | 'out' | 'both'>('both')
   const [transitionDuration, setTransitionDuration] = useState(0.6)
+  const [transitionCategory, setTransitionCategory] = useState('all')
   const inputRef = useRef<HTMLInputElement>(null)
   const fontInputRef = useRef<HTMLInputElement>(null)
   const packInputRef = useRef<HTMLInputElement>(null)
@@ -175,6 +250,11 @@ export function MediaPanel() {
       return e.name.toLowerCase().includes(q) || e.description.toLowerCase().includes(q) || e.type.includes(q)
     })
   }, [fxQuery, fxCategory])
+
+  const visibleTransitions = useMemo(() => {
+    if (transitionCategory === 'all') return TRANSITIONS
+    return TRANSITIONS.filter((t) => t.category === transitionCategory)
+  }, [transitionCategory])
 
   const visibleAssets = useMemo(() => {
     const q = assetQuery.trim().toLowerCase()
@@ -527,14 +607,37 @@ export function MediaPanel() {
               : 'Önce zaman çizelgesinden bir klip seç'}
           </p>
 
+          <div className="transition-categories">
+            <button
+              type="button"
+              className={transitionCategory === 'all' ? 'active' : ''}
+              onClick={() => setTransitionCategory('all')}
+            >
+              Tümü <span className="tc-count">{TRANSITIONS.length}</span>
+            </button>
+            {TRANSITION_CATEGORIES.map((c) => {
+              const count = TRANSITIONS.filter((t) => t.category === c).length
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  className={transitionCategory === c ? 'active' : ''}
+                  onClick={() => setTransitionCategory(c)}
+                >
+                  {c} <span className="tc-count">{count}</span>
+                </button>
+              )
+            })}
+          </div>
+
           <div className="transition-grid">
-            {TRANSITIONS.map((t) => (
+            {visibleTransitions.map((t) => (
               <button
                 key={t.kind}
                 type="button"
                 className={`transition-card ${selectedTransition?.kind === t.kind ? 'active' : ''}`}
                 onClick={() => applyTransition(t.kind)}
-                title={t.hint}
+                title={`${t.hint} · ${t.category}`}
               >
                 <span className={`transition-swatch ${t.kind}`}>
                   {t.kind === 'none' ? <X size={16} /> : t.kind === 'circle' ? <Circle size={16} /> : t.kind === 'zoomIn' || t.kind === 'zoomOut' ? <ZoomIn size={16} /> : t.kind === 'blur' ? <Wind size={16} /> : <ArrowRight size={16} />}
