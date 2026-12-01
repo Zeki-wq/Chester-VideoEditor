@@ -37,7 +37,7 @@ import {
 } from './lib/keyframes'
 import type { SpeedPoint } from './lib/speedRamp'
 
-export type LeftTab = 'media' | 'effects' | 'transitions' | 'text' | 'library'
+export type LeftTab = 'media' | 'effects' | 'transitions' | 'text' | 'library' | 'sfx'
 
 function defaultTracks(): Track[] {
   return [

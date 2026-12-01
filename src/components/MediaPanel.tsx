@@ -21,6 +21,7 @@ import {
   Wind,
   X,
   ZoomIn,
+  Volume2,
 } from 'lucide-react'
 import { useEditor } from '../store'
 import { importFromDialog, importFromFiles, bridge, buildAsset } from '../lib/media'
@@ -34,6 +35,7 @@ import { Button, Slider } from './ui'
 
 import { TRANSITIONS, TRANSITION_CATEGORIES } from '../lib/transitions'
 import { SPUNKRAM_ASSETS, spunkramGroups, spunkramUrl } from '../lib/spunkram'
+import { SFXPalettePanel } from './media/SFXPalettePanel'
 
 const TEXT_ANIMATIONS: Array<{ id: TextAnimation; label: string; category: string }> = [
   { id: 'none', label: 'Yok', category: 'Temel' },
@@ -394,6 +396,10 @@ export function MediaPanel() {
         <button type="button" className={tab === 'text' ? 'active' : ''} onClick={() => setTab('text')} title="Yazı">
           <Type size={15} />
           <span>Yazı</span>
+        </button>
+        <button type="button" className={tab === 'sfx' ? 'active' : ''} onClick={() => setTab('sfx')} title="SFX / Ses Efektleri">
+          <Volume2 size={15} />
+          <span>SFX</span>
         </button>
         <button
           type="button"
@@ -860,6 +866,10 @@ export function MediaPanel() {
             }}
           />
         </div>
+      ) : null}
+
+      {tab === 'sfx' ? (
+        <SFXPalettePanel />
       ) : null}
 
       {tab === 'library' ? (

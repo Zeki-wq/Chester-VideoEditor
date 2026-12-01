@@ -37,6 +37,7 @@ export function Button({
   children,
   onClick,
   variant = 'ghost',
+  size = 'md',
   disabled,
   className = '',
   title,
@@ -44,6 +45,7 @@ export function Button({
   children: ReactNode
   onClick?: () => void
   variant?: 'ghost' | 'primary' | 'soft' | 'danger'
+  size?: 'sm' | 'md' | 'lg'
   disabled?: boolean
   className?: string
   title?: string
@@ -51,7 +53,7 @@ export function Button({
   return (
     <button
       type="button"
-      className={`btn ${variant} ${className}`}
+      className={`btn ${variant} ${size !== 'md' ? `btn-${size}` : ''} ${className}`}
       onClick={onClick}
       disabled={disabled}
       title={title}
@@ -154,6 +156,50 @@ export function ColorField({
         <code>{value.toUpperCase()}</code>
       </div>
     </label>
+  )
+}
+
+export interface SelectOption {
+  value: string
+  label: string
+}
+
+export function Select({
+  value,
+  options,
+  onChange,
+  placeholder,
+  disabled,
+  style,
+}: {
+  value: string
+  options: SelectOption[]
+  onChange: (v: string) => void
+  placeholder?: string
+  disabled?: boolean
+  style?: React.CSSProperties
+}) {
+  return (
+    <select
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      disabled={disabled}
+      style={{
+        width: '100%',
+        padding: '6px 8px',
+        fontSize: 11,
+        background: 'var(--panel2)',
+        border: '1px solid var(--line)',
+        borderRadius: 5,
+        color: 'var(--text)',
+        ...style,
+      }}
+    >
+      {placeholder && <option value="">{placeholder}</option>}
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>{o.label}</option>
+      ))}
+    </select>
   )
 }
 
