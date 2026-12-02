@@ -36,15 +36,6 @@ export type OverlayKind =
   | 'filmBurnGlow'
   | 'nightBlue'
   | 'dreamGlow'
-  | 'focusPeaking'
-  | 'sfxThock'
-  | 'sfxWhoosh'
-  | 'sfxPop'
-  | 'sfxClick'
-  | 'sfxShimmer'
-  | 'sfxChime'
-  | 'sfxScratch'
-  | 'sfxPaper'
 
 export interface FilterDef {
   id: FilterId
@@ -1418,27 +1409,6 @@ export function overlayStyle(
         },
         composite: 'screen',
       }
-    case 'focusPeaking':
-      return {
-        fill: (ctx, w, h) => {
-          const g = ctx.createLinearGradient(0, -h / 2, 0, h / 2)
-          g.addColorStop(0, `rgba(255,0,255,${(0.4 * t).toFixed(3)})`)
-          g.addColorStop(0.5, 'rgba(0,0,0,0)')
-          g.addColorStop(1, `rgba(255,0,255,${(0.4 * t).toFixed(3)})`)
-          return g
-        },
-        composite: 'screen',
-      }
-    case 'sfxThock':
-    case 'sfxWhoosh':
-    case 'sfxPop':
-    case 'sfxClick':
-    case 'sfxShimmer':
-    case 'sfxChime':
-    case 'sfxScratch':
-    case 'sfxPaper':
-      // SFX efektleri ses tabanlı, görsel overlay yok
-      return { fill: 'rgba(0,0,0,0)', composite: 'source-over' }
     default:
       return {
         fill: (ctx, w, h) => {
@@ -2746,47 +2716,14 @@ export const EFFECTS: EffectDef[] = [
     ],
   },
   {
-    type: 'kineticTypography',
-    name: 'Kinetik Tipografi',
+    type: 'glitchRGB',
+    name: 'RGB Glitch',
     category: 'art',
-    description: 'OpenCurve bounce/elastic ile yazı animasyonu.',
-    params: [
-      { key: 'amount', label: 'Miktar', min: 0, max: 1, step: 0.01, default: 0.8 },
-      { key: 'bounces', label: 'Zıplama', min: 1, max: 5, step: 1, default: 3 },
-      { key: 'elasticity', label: 'Esneklik', min: 0, max: 1, step: 0.01, default: 0.5 },
-    ],
-  },
-  {
-    type: 'glitchText',
-    name: 'Glitch Yazı',
-    category: 'art',
-    description: 'Glitch efekti ile yazı.',
+    description: 'Kanal kayması + satır bozulması ile dijital glitch.',
     params: [
       { key: 'amount', label: 'Yoğunluk', min: 0, max: 1, step: 0.01, default: 0.5 },
-      { key: 'speed', label: 'Hız', min: 0.5, max: 10, step: 0.5, default: 3 },
-      { key: 'rgbShift', label: 'RGB Kayma', min: 0, max: 1, step: 0.01, default: 0.3 },
-    ],
-  },
-  {
-    type: 'typewriter',
-    name: 'Daktilo Yazı',
-    category: 'art',
-    description: 'Karakter karakter yazma efekti.',
-    params: [
-      { key: 'amount', label: 'İlerleme', min: 0, max: 1, step: 0.01, default: 0.5 },
-      { key: 'speed', label: 'Hız (cps)', min: 5, max: 60, step: 1, default: 20 },
-      { key: 'cursor', label: 'Kursor', min: 0, max: 1, step: 1, default: 1, kind: 'toggle' },
-    ],
-  },
-  {
-    type: 'karaoke',
-    name: 'Karaoke',
-    category: 'art',
-    description: 'Sözler vurgulu karaoke stili.',
-    params: [
-      { key: 'amount', label: 'İlerleme', min: 0, max: 1, step: 0.01, default: 0.5 },
-      { key: 'highlightColor', label: 'Vurgu Rengi', min: 0, max: 0, step: 0, default: '#ffd700', kind: 'color' },
-      { key: 'baseColor', label: 'Temel Renk', min: 0, max: 0, step: 0, default: '#ffffff', kind: 'color' },
+      { key: 'offset', label: 'Kayma', min: 0, max: 40, step: 1, default: 8 },
+      { key: 'bands', label: 'Bant', min: 1, max: 40, step: 1, default: 12 },
     ],
   },
 ]
@@ -2843,6 +2780,8 @@ export const PIXEL_EFFECTS = new Set([
   'threshold',
   'solarize',
   'posterEdges',
+  'focusPeaking',
+  'glitchRGB',
 ])
 
 export function hasPixelEffects(effects: ClipEffect[]): boolean {

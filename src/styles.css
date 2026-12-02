@@ -2417,6 +2417,39 @@ input[type='range']:disabled::-webkit-slider-thumb {
   cursor: default;
 }
 
+.keyframe-row-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.easing-selector {
+  display: flex;
+  gap: 4px;
+  padding: 0 0 2px 8px;
+}
+.easing-selector select {
+  min-width: 0;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: var(--panel2);
+  color: var(--text);
+  font-size: 10px;
+  font-family: var(--mono);
+}
+.easing-frame-select {
+  width: 64px;
+  flex: 0 0 auto;
+}
+.easing-kind-select {
+  flex: 1;
+}
+.easing-selector select:focus {
+  outline: none;
+  border-color: var(--accent-line);
+}
+
 .filter-line {
   display: flex;
   align-items: center;
@@ -3019,4 +3052,279 @@ input[type='range']:disabled::-webkit-slider-thumb {
   .inspector {
     width: 286px;
   }
+}
+
+/* ¦¦ SFX paleti ¦¦ */
+.sfx-panel {
+  gap: 6px;
+}
+.palette-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin: 4px 0 6px;
+}
+.palette-grid button {
+  text-align: left;
+  padding: 6px 8px;
+  font-size: 10px;
+  text-transform: capitalize;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--panel2);
+  color: var(--muted);
+  cursor: pointer;
+}
+.palette-grid button:hover {
+  color: var(--text);
+  border-color: var(--accent-line);
+}
+.palette-grid button.active {
+  color: var(--accent);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+.sfx-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 230px;
+  overflow: auto;
+}
+.sfx-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: 5px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+}
+.sfx-meta {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.sfx-meta strong {
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: capitalize;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sfx-meta em {
+  font-style: normal;
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--muted);
+}
+.sfx-preview,
+.sfx-add {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.sfx-preview:hover,
+.sfx-add:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+.sfx-add:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.sfx-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+  margin-top: auto;
+}
+.sfx-info {
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--muted);
+}
+
+/* ¦¦ Altyazý ¦¦ */
+.caption-panel {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px;
+  margin: 6px 0;
+  background: rgba(255, 255, 255, 0.015);
+}
+.caption-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.caption-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0;
+  padding: 4px;
+  border-radius: 4px;
+  background: var(--panel2);
+}
+.caption-preview-row {
+  display: flex;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--text);
+}
+.caption-preview-row em {
+  font-style: normal;
+  font-family: var(--mono);
+  color: var(--muted);
+  flex: 0 0 46px;
+}
+.caption-preview-row span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.caption-preview-more {
+  font-size: 9px;
+  color: var(--muted);
+  padding-left: 52px;
+}
+
+/* ¦¦ Sessizlik ¦¦ */
+.silence-panel {
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  padding-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.silence-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 180px;
+  overflow: auto;
+  margin: 4px 0;
+}
+.silence-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+}
+.silence-time {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--accent);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+.silence-row em {
+  flex: 1;
+  font-style: normal;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  text-align: right;
+}
+.silence-cut {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.silence-cut:hover {
+  color: var(--danger);
+  border-color: rgba(217, 104, 104, 0.45);
+}
+
+/* ¦¦ Stil paketleri ¦¦ */
+.style-pack-panel {
+  margin-top: 8px;
+}
+.style-pack-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+.style-pack-card {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px;
+  background: var(--panel2);
+}
+.style-pack-card.active {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+.style-pack-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.style-pack-head strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+.style-pack-tag {
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 6px;
+}
+.style-pack-card p {
+  margin: 4px 0 6px;
+  font-size: 10px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.style-pack-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-bottom: 6px;
+}
+.style-pack-tags em {
+  font-style: normal;
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 3px;
+  padding: 1px 5px;
+}
+.style-pack-actions {
+  display: flex;
+  gap: 6px;
+}
+.style-pack-actions .btn {
+  flex: 1;
 }

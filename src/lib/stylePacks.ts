@@ -3,10 +3,9 @@
  * Her paket: transitions + effects + textAnimations + sfxPalette + colorGrade
  */
 
-import type { TransitionKind } from '../types';
-import type { EffectDef } from './effects';
-import type { TextAnimation } from '../types';
-import type { FilterId } from '../types';
+import type { TransitionKind, TextAnimation, FilterId } from '../types';
+import { EFFECT_MAP } from './effects';
+import { TRANSITIONS } from './transitions';
 
 export interface StylePack {
   id: string;
@@ -77,7 +76,7 @@ export const STYLE_PACKS: Record<string, StylePack> = {
       lowerThird: 'lowerThirdSlide',
     },
     sfxPalette: 'flat-infographic',
-    colorGrade: 'atomClean',
+    colorGrade: 'highKey',
     tags: ['corporate', 'explainer', 'data', 'clean', 'minimal'],
   },
 
@@ -98,7 +97,7 @@ export const STYLE_PACKS: Record<string, StylePack> = {
       lowerThird: 'lowerThirdSlide',
     },
     sfxPalette: 'kinetic-typography',
-    colorGrade: 'atomNeon',
+    colorGrade: 'neon',
     tags: ['social', 'reels', 'tiktok', 'energetic', 'typography'],
   },
 
@@ -119,7 +118,7 @@ export const STYLE_PACKS: Record<string, StylePack> = {
       lowerThird: 'typewriter',
     },
     sfxPalette: 'whiteboard',
-    colorGrade: 'atomWarm',
+    colorGrade: 'warm',
     tags: ['education', 'explainer', 'process', 'handdrawn', 'tutorial'],
   },
 
@@ -140,7 +139,7 @@ export const STYLE_PACKS: Record<string, StylePack> = {
       lowerThird: 'lowerThirdSlide',
     },
     sfxPalette: 'paper-cut',
-    colorGrade: 'atomVintage',
+    colorGrade: 'vintage',
     tags: ['artistic', 'storytelling', 'organic', 'craft', 'layered'],
   },
 
@@ -161,7 +160,7 @@ export const STYLE_PACKS: Record<string, StylePack> = {
       lowerThird: 'lowerThirdSlide',
     },
     sfxPalette: 'halftone-collage',
-    colorGrade: 'atomRetro',
+    colorGrade: 'retro80s',
     tags: ['retro', 'grunge', 'magazine', 'collage', 'vintage'],
   },
 
@@ -182,7 +181,7 @@ export const STYLE_PACKS: Record<string, StylePack> = {
       lowerThird: 'lowerThirdSlide',
     },
     sfxPalette: 'retro-risograph',
-    colorGrade: 'atomRiso',
+    colorGrade: 'crossProcess',
     tags: ['retro', 'riso', 'underground', 'fanzine', 'analog'],
   },
 
@@ -203,7 +202,7 @@ export const STYLE_PACKS: Record<string, StylePack> = {
       lowerThird: 'lowerThirdSlide',
     },
     sfxPalette: 'glass-interface',
-    colorGrade: 'atomTech',
+    colorGrade: 'atomTeal',
     tags: ['tech', 'ui', 'saas', 'clean', 'modern', 'glassmorphism'],
   },
 
@@ -224,7 +223,7 @@ export const STYLE_PACKS: Record<string, StylePack> = {
       lowerThird: 'typewriter',
     },
     sfxPalette: 'technical-drawing',
-    colorGrade: 'atomBlueprint',
+    colorGrade: 'cyanotype',
     tags: ['engineering', 'architecture', 'technical', 'blueprint', 'precise'],
   },
 
@@ -245,7 +244,7 @@ export const STYLE_PACKS: Record<string, StylePack> = {
       lowerThird: 'lowerThirdSlide',
     },
     sfxPalette: 'editorial-newspaper',
-    colorGrade: 'atomNewsprint',
+    colorGrade: 'tintype',
     tags: ['editorial', 'news', 'documentary', 'journalism', 'print'],
   },
 
@@ -266,7 +265,7 @@ export const STYLE_PACKS: Record<string, StylePack> = {
       lowerThird: 'lowerThirdSlide',
     },
     sfxPalette: 'isometric',
-    colorGrade: 'atomClean',
+    colorGrade: 'highKey',
     tags: ['isometric', '3d-look', 'technical', 'diagram', 'game'],
   },
 };
@@ -309,4 +308,70 @@ export function stylePackToTemplate(packId: string): {
     sfxPalette: pack.sfxPalette,
     colorGrade: pack.colorGrade,
   };
+}
+
+// ---------- Kilnframe → Chester eşlemeleri ----------
+
+const TRANSITION_KINDS = new Set<string>(TRANSITIONS.map((t) => t.kind));
+
+/** Kilnframe geçiş adlarını Chester TransitionKind'a çevir */
+const TRANSITION_ALIASES: Record<string, TransitionKind> = {
+  crossDissolve: 'dissolve',
+  dipToBlack: 'fade',
+  irisBox: 'irisSquare',
+  boxTurnLeft: 'boxIn',
+  boxTurnRight: 'boxOut',
+  stomp: 'zoomInFade',
+  jCut: 'jumpCut',
+  lCut: 'jumpCut',
+  blindsVertical: 'blinds',
+  barsHorizontal: 'barsLeft',
+  barsVertical: 'barsUp',
+  mosaic4: 'mosaicIn',
+  glitchDisplace: 'glitchSlice',
+  kaleidoscope: 'kaleido',
+  mirrorHorizontal: 'mirrorSplit',
+  colorBurn: 'burn',
+  lumaBurn: 'lumaFade',
+  jailbars: 'scanlines',
+  cubeRotate: 'cubeLeft',
+  foldHorizontal: 'foldLeft',
+};
+
+export function mapTransitionKind(name: string): TransitionKind {
+  if (TRANSITION_KINDS.has(name)) return name as TransitionKind;
+  return TRANSITION_ALIASES[name] ?? 'fade';
+}
+
+/** Kilnframe yazı animasyonlarını Chester TextAnimation'a çevir */
+const TEXT_ANIMATION_ALIASES: Record<string, TextAnimation> = {
+  cinematicTitle: 'filmTitle',
+  filmTitle: 'filmTitle',
+  typographyModern: 'titleReveal',
+  editorialHeadline: 'titleReveal',
+  editorialBody: 'fadeInUp',
+  uiTooltip: 'calloutPop',
+  socialLike: 'socialPop',
+  socialPop: 'socialPop',
+  kineticStack: 'kineticStack',
+  glitchText: 'glitchText',
+  stomp: 'stomp',
+  typewriter: 'typewriter',
+  lowerThirdSlide: 'lowerThirdSlide',
+  calloutPop: 'calloutPop',
+};
+
+export function mapTextAnimation(name: string): TextAnimation {
+  return TEXT_ANIMATION_ALIASES[name] ?? 'fade';
+}
+
+/** Kilnframe efekt adlarını Chester efekt id'lerine çevir (yoksa null) */
+const EFFECT_ALIASES: Record<string, string | null> = {
+  filmGrain: 'grain',
+  sepia: null,
+};
+
+export function mapEffectId(name: string): string | null {
+  if (name in EFFECT_ALIASES) return EFFECT_ALIASES[name];
+  return EFFECT_MAP[name] ? name : null;
 }

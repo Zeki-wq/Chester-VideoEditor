@@ -300,6 +300,5 @@ export function renderRoomTone(durationS: number, palette?: SfxPalette): Blob {
   const { buffer } = renderSfx('roomTone', { duration: durationS }, {
     masterGainDb: p.master_db + p.room.db,
     seed: Date.now(),
-  });
-  return createWavBlob(buffer);
+  });  return createWavBlob(buffer);
 }

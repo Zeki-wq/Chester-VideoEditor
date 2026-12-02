@@ -36,6 +36,9 @@ import { Button, Slider } from './ui'
 import { TRANSITIONS, TRANSITION_CATEGORIES } from '../lib/transitions'
 import { SPUNKRAM_ASSETS, spunkramGroups, spunkramUrl } from '../lib/spunkram'
 import { SFXPalettePanel } from './media/SFXPalettePanel'
+import { CaptionPanel } from './media/CaptionPanel'
+import { SilencePanel } from './media/SilencePanel'
+import { StylePackPanel } from './media/StylePackPanel'
 
 const TEXT_ANIMATIONS: Array<{ id: TextAnimation; label: string; category: string }> = [
   { id: 'none', label: 'Yok', category: 'Temel' },
@@ -631,6 +634,8 @@ export function MediaPanel() {
             </>
           )}
 
+          <StylePackPanel />
+
           <div className="panel-action-row">
             <button type="button" className="panel-action" onClick={() => packInputRef.current?.click()}>
               <FileJson size={13} /> Efekt paketi yükle
@@ -755,6 +760,8 @@ export function MediaPanel() {
           </Button>
           <p className="panel-hint">Yazı, imlecin olduğu yere eklenir. Önizlemede sürükleyerek taşıyabilirsin.</p>
 
+          <CaptionPanel />
+
           <div className="panel-subhead">
             <span>Hazır Stiller</span>
             <Star size={13} />
@@ -869,7 +876,10 @@ export function MediaPanel() {
       ) : null}
 
       {tab === 'sfx' ? (
-        <SFXPalettePanel />
+        <div className="panel-body">
+          <SFXPalettePanel />
+          <SilencePanel />
+        </div>
       ) : null}
 
       {tab === 'library' ? (

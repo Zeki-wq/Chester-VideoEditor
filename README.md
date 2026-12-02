@@ -7,7 +7,7 @@ CapCut benzeri, Windows için masaüstü video editörü. Tarayıcıda değil, g
 Hazır kurulum dosyası:
 
 ```
-release\Chester Setup 2.3.0.exe
+release\Chester Setup 2.4.0.exe
 ```
 
 Çalıştırıp kurulumu tamamlayın. Masaüstünde **Chester** kısayolu oluşur.
@@ -26,7 +26,11 @@ Kurulum yapmadan denemek için: `release\win-unpacked\Chester.exe`
 - **Efektler:** 220+ hazır renk filtresi ve 120+ efekt (sinematik, film, vintage, sanatsal, distorsiyon, ışık, glitch, VHS).
 - **Yazı:** 88 hazır metin stili, 130+ yazı animasyonu, font boyutu, kalın/italik, renk, arka plan, hizalama, harf aralığı ve karaoke.
 - **Dönüşüm:** Konum, ölçek, dönüş, yatay/dikey çevirme; önizlemede fareyle sürükleyerek konumlandırma.
-- **Keyframe, maske ve LUT:** Premiere tarzı özellik animasyonları, şekil maskeleri ve `.cube` 3D LUT desteği.
+- **Keyframe, maske ve LUT:** Premiere tarzı özellik animasyonları, şekil maskeleri ve `.cube` 3D LUT desteği. Her keyframe için 12 easing (Snap, Slow Middle, Overshoot, Anticipate, Bounce, Elastic…).
+- **SFX paletleri:** 11 hazır ses paleti (Navy Clay, Flat Infographic, Kinetic Typography, Whiteboard, Paper Cut, Halftone Collage, Retro Risograph, Glass Interface, Technical Drawing, Editorial Newspaper, Isometric). Thock/pop/whoosh/paper/scratch/chime synth'leri, önizleme, tek tıkla zaman çizelgesi ve 10 sn oda tonu — konuşma altında ~-20 dB.
+- **Altyazı:** `.srt` ve Whisper `.json` içe aktarma; 7 altyazı stili (Navy, Loud, Dinamik, Hap, Karaoke, Daktilo, Chester). Cue'lar zaman çizelgesinde yazı klibine dönüşür, SRT olarak geri aktarılır.
+- **Sessizlik analizi:** RMS tabanlı sessizlik tespiti; eşik ve minimum süre ayarı, tek tıkla tüm sessizlikleri kesme.
+- **Stil paketleri:** 11 Kilnframe stil paketi; seçili kliplere renk filtresi + efekt + giriş/çıkış geçişi uygular ve ilgili SFX paletini hazırlar.
 - **Geçişler:** 339 geçiş türü; kategori filtreleri, şekil maskeleri ve ATOM/Spunkram paketi (Bokeh, Film Burn, Glitch, Pan, Zoom).
 - **Spunkram / ATOM kütüphanesi:** Gömülü Bokeh, Film Burn, Glitch ve VHS overlay videoları ile 21 geçiş/arayüz ses efekti. Kitaplık sekmesinden tek tıkla zaman çizelgesine eklenir.
 - **Geri al / yinele:** 80 adıma kadar.

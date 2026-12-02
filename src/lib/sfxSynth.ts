@@ -291,6 +291,8 @@ export function roomTone(durationS: number, rnd: Rng): Float32Array {
 // ---------- Synth Registry ----------
 export const SYNTHS: Record<string, SynthFn> = {
   thock, paper, whoosh, pop, click, shimmer, chime, scratch,
+  // Room tone registry üzerinden de çağrılabilir (renderRoomTone)
+  roomTone: (p, rnd) => roomTone(p.duration ?? p.dur ?? 2, rnd),
 };
 
 export const SYNTH_NAMES = Object.keys(SYNTHS) as (keyof typeof SYNTHS)[];

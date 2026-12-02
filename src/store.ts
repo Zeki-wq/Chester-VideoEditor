@@ -247,6 +247,12 @@ interface EditorState {
   removeAsset: (assetId: string) => void
   addAssetToTimeline: (assetId: string, trackId?: string, start?: number) => void
   addTextClip: (text?: Partial<TextProps>, trackId?: string) => void
+  addCaptionClips: (
+    entries: Array<{ content: string; start: number; duration: number; text?: Partial<TextProps> }>,
+    trackId?: string,
+  ) => void
+  removeClipRange: (id: string, start: number, end: number) => void
+  cutSilenceRanges: (id: string, ranges: Array<{ start: number; end: number }>) => void
 
   selectClip: (id: string, additive?: boolean) => void
   setSelection: (ids: string[]) => void
@@ -463,6 +469,116 @@ export const useEditor = create<EditorState>((set, get) => ({
       selected: [clip.id],
       leftTab: 'text',
     })
+  },
+
+  addCaptionClips: (entries, trackId) => {
+    if (!entries.length) return
+    const project = get().project
+    let track = trackId ? project.tracks.find((t) => t.id === trackId) : undefined
+    if (!track || track.locked || track.type !== 'text') track = primaryTrack(project, 'text')
+    if (!track) return
+    get().pushHistory(true)
+    const clips = entries
+      .filter((e) => e.content.trim())
+      .map((e) => {
+        const clip = makeTextClip(track.id, Math.max(0, e.start), { ...e.text, content: e.content })
+        clip.duration = Math.max(0.2, e.duration)
+        clip.name = e.content.slice(0, 24)
+        return clip
+      })
+    set({
+      project: { ...project, clips: [...project.clips, ...clips] },
+      selected: clips.map((c) => c.id),
+      leftTab: 'text',
+    })
+    get().notify(`${clips.length} altyazı eklendi`)
+  },
+
+  removeClipRange: (id, start, end) => {
+    const s = get()
+    const clip = s.project.clips.find((c) => c.id === id)
+    if (!clip) return
+    const clipEnd = clip.start + clip.duration
+    const from = Math.max(clip.start, start)
+    const to = Math.min(clipEnd, end)
+    if (to - from < 0.08) return
+    get().pushHistory(true)
+    const leftDur = from - clip.start
+    const rightDur = clipEnd - to
+    const replacement: Clip[] = []
+    if (leftDur > 0.06) {
+      replacement.push({
+        ...cloneClip(clip),
+        duration: leftDur,
+        transitionOut: { kind: 'none', duration: 0 },
+        fadeOut: 0,
+      })
+    }
+    if (rightDur > 0.06) {
+      replacement.push({
+        ...cloneClip(clip),
+        id: uid('clip'),
+        start: to,
+        duration: rightDur,
+        inPoint: clip.inPoint + (to - clip.start) * clip.speed,
+        transitionIn: { kind: 'none', duration: 0 },
+        fadeIn: 0,
+      })
+    }
+    set({
+      project: { ...s.project, clips: s.project.clips.flatMap((c) => (c.id === id ? replacement : [c])) },
+      selected: [],
+    })
+    get().notify('Aralık kesildi')
+  },
+
+  cutSilenceRanges: (id, ranges) => {
+    const s = get()
+    const clip = s.project.clips.find((c) => c.id === id)
+    if (!clip) return
+    const clipEnd = clip.start + clip.duration
+    const cuts = ranges
+      .map((r) => ({ from: Math.max(clip.start, r.start), to: Math.min(clipEnd, r.end) }))
+      .filter((r) => r.to - r.from > 0.08)
+      .sort((a, b) => a.from - b.from)
+    if (!cuts.length) return
+    get().pushHistory(true)
+    const segments: Array<[number, number]> = []
+    let cursor = clip.start
+    for (const c of cuts) {
+      if (c.from > cursor) segments.push([cursor, c.from])
+      cursor = Math.max(cursor, c.to)
+    }
+    if (cursor < clipEnd) segments.push([cursor, clipEnd])
+    if (!segments.length) {
+      set({
+        project: { ...s.project, clips: s.project.clips.filter((c) => c.id !== id) },
+        selected: [],
+      })
+      get().notify('Klip tamamen sessizdi, kaldırıldı')
+      return
+    }
+    const clips = segments.map(([from, to], i) => {
+      const next = cloneClip(clip)
+      next.id = i === 0 ? clip.id : uid('clip')
+      next.start = from
+      next.duration = to - from
+      next.inPoint = clip.inPoint + (from - clip.start) * clip.speed
+      if (i > 0) {
+        next.transitionIn = { kind: 'none', duration: 0 }
+        next.fadeIn = 0
+      }
+      if (i < segments.length - 1) {
+        next.transitionOut = { kind: 'none', duration: 0 }
+        next.fadeOut = 0
+      }
+      return next
+    })
+    set({
+      project: { ...s.project, clips: s.project.clips.flatMap((c) => (c.id === id ? clips : [c])) },
+      selected: clips.map((c) => c.id),
+    })
+    get().notify(`${cuts.length} sessizlik kesildi`)
   },
 
   selectClip: (id, additive = false) =>

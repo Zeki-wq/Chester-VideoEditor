@@ -2845,6 +2845,59 @@ function pixelEffects(ctx: CanvasRenderingContext2D, w: number, h: number, effec
         }
         break
       }
+      case 'focusPeaking': {
+        const amount = clamp(Number(effectParam(e, 'amount', 0.5)), 0, 1)
+        const threshold = clamp(Number(effectParam(e, 'threshold', 0.3)), 0, 1) * 255
+        const [pr, pg, pb] = hexToRgb(String(effectParam(e, 'color', '#ff00ff')))
+        const luma = (p: number) => src[p] * 0.299 + src[p + 1] * 0.587 + src[p + 2] * 0.114
+        const reach = 255 - threshold || 1
+        for (let y = 1; y < h - 1; y++) {
+          for (let x = 1; x < w - 1; x++) {
+            const i = (y * w + x) * 4
+            const tl = luma(i - w * 4 - 4)
+            const tc = luma(i - w * 4)
+            const tr = luma(i - w * 4 + 4)
+            const ml = luma(i - 4)
+            const mr = luma(i + 4)
+            const bl = luma(i + w * 4 - 4)
+            const bc = luma(i + w * 4)
+            const br = luma(i + w * 4 + 4)
+            const gx = -tl - 2 * ml - bl + tr + 2 * mr + br
+            const gy = -tl - 2 * tc - tr + bl + 2 * bc + br
+            const mag = Math.min(255, Math.hypot(gx, gy))
+            if (mag <= threshold) continue
+            const t = ((mag - threshold) / reach) * amount
+            data[i] += (pr - data[i]) * t
+            data[i + 1] += (pg - data[i + 1]) * t
+            data[i + 2] += (pb - data[i + 2]) * t
+          }
+        }
+        break
+      }
+      case 'glitchRGB': {
+        const amount = clamp(Number(effectParam(e, 'amount', 0.5)), 0, 1)
+        const offset = Math.round(Number(effectParam(e, 'offset', 8)) * amount)
+        const bands = Math.max(1, Math.round(Number(effectParam(e, 'bands', 12))))
+        if (offset < 1) break
+        const rnd = seeded(Math.floor(performance.now() / 90) + 1)
+        const bandH = Math.max(1, Math.floor(h / bands))
+        for (let b = 0; b < bands; b++) {
+          const y0 = Math.min(h - 1, b * bandH + Math.floor(rnd() * bandH * 0.25))
+          const y1 = Math.min(h, y0 + bandH)
+          const shift = Math.round((rnd() * 2 - 1) * offset * 2)
+          if (!shift) continue
+          for (let y = y0; y < y1; y++) {
+            for (let x = 0; x < w; x++) {
+              const i = (y * w + x) * 4
+              const rx = Math.min(w - 1, Math.max(0, x + shift))
+              const bx = Math.min(w - 1, Math.max(0, x - shift))
+              data[i] = src[(y * w + rx) * 4]
+              data[i + 2] = src[(y * w + bx) * 4 + 2]
+            }
+          }
+        }
+        break
+      }
     }
   }
   ctx.putImageData(img, 0, 0)

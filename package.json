@@ -2,7 +2,7 @@
   "name": "chester",
   "productName": "Chester",
   "private": true,
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Chester — CapCut benzeri masaüstü video editörü",
   "author": "Chester",
   "type": "module",

@@ -23,6 +23,7 @@ import { SPEED_RAMP_PRESETS, type SpeedPoint } from '../lib/speedRamp'
 import type { KeyframeProperty } from '../lib/keyframes'
 import { TRANSITIONS } from '../lib/transitions'
 import { Button, ColorField, IconButton, NumberField, Section, Segmented, Slider, Toggle } from './ui'
+import { EasingSelector } from './keyframe/EasingSelector'
 
 const TRANSITION_GROUPS = TRANSITIONS.reduce<Record<string, typeof TRANSITIONS>>((acc, t) => {
   ;(acc[t.category] ||= []).push(t)
@@ -370,24 +371,29 @@ function ClipInspector({ clip }: { clip: Clip }) {
             {KEYFRAME_PROPS.map((p) => {
               const frames = clip.keyframes?.[p.prop] ?? []
               return (
-                <div key={p.prop} className="keyframe-row">
-                  <span>{p.label}</span>
-                  <em>{frames.length ? `${frames.length} kare` : '—'}</em>
-                  <button
-                    type="button"
-                    title={`${p.label} için imleçte keyframe ekle`}
-                    onClick={() => setKeyframe(clip.id, p.prop, playhead, p.get(clip))}
-                  >
-                    <Diamond size={12} />
-                  </button>
-                  <button
-                    type="button"
-                    title={`${p.label} keyframe'lerini temizle`}
-                    disabled={!frames.length}
-                    onClick={() => clearKeyframes(clip.id, p.prop)}
-                  >
-                    <Trash2 size={12} />
-                  </button>
+                <div key={p.prop} className="keyframe-row-group">
+                  <div className="keyframe-row">
+                    <span>{p.label}</span>
+                    <em>{frames.length ? `${frames.length} kare` : '—'}</em>
+                    <button
+                      type="button"
+                      title={`${p.label} için imleçte keyframe ekle`}
+                      onClick={() => setKeyframe(clip.id, p.prop, playhead, p.get(clip))}
+                    >
+                      <Diamond size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      title={`${p.label} keyframe'lerini temizle`}
+                      disabled={!frames.length}
+                      onClick={() => clearKeyframes(clip.id, p.prop)}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                  {frames.length > 1 ? (
+                    <EasingSelector clipId={clip.id} property={p.prop} />
+                  ) : null}
                 </div>
               )
             })}
