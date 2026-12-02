@@ -1,7 +1,12 @@
 const { app, BrowserWindow, protocol, dialog, ipcMain, shell, screen } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
+const os = require('node:os')
+const crypto = require('node:crypto')
+const { spawn } = require('node:child_process')
+const { once } = require('node:events')
 const { Readable } = require('node:stream')
+const { scanMediaDir } = require('./relink.cjs')
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -88,6 +93,160 @@ async function handleMedia(request) {
 }
 
 const writers = new Map()
+
+/* ── FFmpeg (ProRes / PNG dizisi) ───────────────────────────── */
+
+function ffmpegPath() {
+  try {
+    let p = require('ffmpeg-static')
+    if (typeof p !== 'string' || !p) return null
+    if (app.isPackaged) p = p.replace('app.asar', 'app.asar.unpacked')
+    return fs.existsSync(p) ? p : null
+  } catch {
+    return null
+  }
+}
+
+const ffmpegSessions = new Map()
+
+function buildFfmpegArgs(opts, audioPath) {
+  const { outputPath, width, height, fps, format } = opts
+  const args = [
+    '-hide_banner',
+    '-loglevel', 'error',
+    '-y',
+    '-f', 'rawvideo',
+    '-pix_fmt', 'rgba',
+    '-s', `${width}x${height}`,
+    '-r', String(fps),
+    '-i', 'pipe:0',
+  ]
+  if (audioPath && format !== 'pngseq') args.push('-i', audioPath)
+
+  if (format === 'pngseq') {
+    args.push('-c:v', 'png', '-pix_fmt', 'rgba', '-start_number', '1', path.join(outputPath, 'frame_%05d.png'))
+    return args
+  }
+
+  args.push('-map', '0:v:0')
+  if (audioPath) {
+    args.push('-map', '1:a:0', '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2', '-shortest')
+  }
+  if (format === 'prores4444') {
+    args.push('-c:v', 'prores_ks', '-profile:v', '4', '-vendor', 'apl0', '-pix_fmt', 'yuva444p10le', '-alpha_bits', '16')
+  } else {
+    args.push('-c:v', 'prores_ks', '-profile:v', '3', '-vendor', 'apl0', '-pix_fmt', 'yuv422p10le')
+  }
+  args.push(outputPath)
+  return args
+}
+
+ipcMain.handle('export:ffmpeg-available', () => !!ffmpegPath())
+
+ipcMain.handle('export:ffmpeg-start', async (_e, opts) => {
+  const exe = ffmpegPath()
+  if (!exe) throw new Error('FFmpeg bulunamadı (kurulum eksik)')
+
+  let audioPath = null
+  if (opts.audioData && opts.format !== 'pngseq') {
+    const bytes = Buffer.isBuffer(opts.audioData) ? opts.audioData : Buffer.from(opts.audioData)
+    if (bytes.length > 44) {
+      audioPath = path.join(os.tmpdir(), `chester-audio-${crypto.randomUUID()}.wav`)
+      await fs.promises.writeFile(audioPath, bytes)
+    }
+  }
+  if (opts.format === 'pngseq') {
+    await fs.promises.mkdir(opts.outputPath, { recursive: true })
+  }
+
+  const args = buildFfmpegArgs(opts, audioPath)
+  const child = spawn(exe, args, { stdio: ['pipe', 'ignore', 'pipe'] })
+  const id = crypto.randomUUID()
+  const session = { child, stderr: '', audioPath, closed: false, opts }
+  session.exit = new Promise((resolve) => {
+    child.on('error', (err) => {
+      session.stderr += `\n${err.message}`
+      resolve(-1)
+    })
+    child.on('close', (code) => resolve(code ?? -1))
+  })
+  child.stderr.on('data', (d) => {
+    session.stderr = (session.stderr + d.toString()).slice(-6000)
+  })
+  child.stdin.on('error', () => {})
+  ffmpegSessions.set(id, session)
+  return id
+})
+
+ipcMain.handle('export:frame', async (_e, id, data) => {
+  const session = ffmpegSessions.get(id)
+  if (!session || session.closed) throw new Error('Dışa aktarma oturumu kapandı')
+  const buf = Buffer.isBuffer(data) ? data : Buffer.from(data)
+  if (!buf.length) return false
+  try {
+    if (!session.child.stdin.write(buf)) await once(session.child.stdin, 'drain')
+  } catch (err) {
+    throw new Error(session.stderr || err.message)
+  }
+  return true
+})
+
+ipcMain.handle('export:ffmpeg-finish', async (_e, id) => {
+  const session = ffmpegSessions.get(id)
+  if (!session) return { ok: false, error: 'Oturum bulunamadı' }
+  session.closed = true
+  try {
+    session.child.stdin.end()
+  } catch {}
+  const code = await session.exit
+  ffmpegSessions.delete(id)
+  if (session.audioPath) await fs.promises.unlink(session.audioPath).catch(() => {})
+  if (code !== 0) return { ok: false, error: session.stderr.trim() || `FFmpeg çıkış kodu ${code}` }
+  let size = 0
+  try {
+    if (session.opts?.format === 'pngseq') {
+      const dir = session.opts.outputPath
+      for (const name of fs.readdirSync(dir)) {
+        if (!name.startsWith('frame_')) continue
+        size += fs.statSync(path.join(dir, name)).size
+      }
+    } else {
+      size = fs.statSync(session.opts.outputPath).size
+    }
+  } catch {}
+  return { ok: true, size }
+})
+
+ipcMain.handle('export:ffmpeg-cancel', async (_e, id) => {
+  const session = ffmpegSessions.get(id)
+  if (!session) return true
+  session.closed = true
+  try {
+    session.child.kill('SIGKILL')
+  } catch {}
+  ffmpegSessions.delete(id)
+  if (session.audioPath) await fs.promises.unlink(session.audioPath).catch(() => {})
+  return true
+})
+
+/* ── Medya yeniden bağlama ──────────────────────────────────── */
+
+ipcMain.handle('media:relink-folder', async () => {
+  const res = await dialog.showOpenDialog({
+    title: 'Medya klasörünü seç',
+    properties: ['openDirectory'],
+  })
+  if (res.canceled || !res.filePaths[0]) return []
+  return scanMediaDir(res.filePaths[0])
+})
+
+/* ── Yardımcı dosya yazımı ─────────────────────────────────── */
+
+ipcMain.handle('file:write-buffer', async (_e, filePath, data) => {
+  const buf = Buffer.isBuffer(data) ? data : Buffer.from(data)
+  await fs.promises.writeFile(filePath, buf)
+  return true
+})
 
 function createWindow() {
   const area = screen.getPrimaryDisplay().workAreaSize
@@ -186,6 +345,30 @@ app.whenReady().then(() => {
       title: 'Videoyu Kaydet',
       defaultPath: suggested || 'chester.mp4',
       filters: [{ name: 'MP4 Video', extensions: ['mp4'] }],
+    })
+    if (res.canceled || !res.filePath) return null
+    return res.filePath
+  })
+
+  ipcMain.handle('dialog:save-export', async (_e, suggested, kind) => {
+    if (kind === 'pngseq') {
+      const res = await dialog.showOpenDialog({
+        title: 'PNG dizisi için klasör seç',
+        properties: ['openDirectory', 'createDirectory'],
+      })
+      if (res.canceled || !res.filePaths[0]) return null
+      return res.filePaths[0]
+    }
+    const filters =
+      kind === 'wav'
+        ? [{ name: 'WAV Ses', extensions: ['wav'] }]
+        : kind === 'mov'
+          ? [{ name: 'ProRes (MOV)', extensions: ['mov'] }]
+          : [{ name: 'MP4 Video', extensions: ['mp4'] }]
+    const res = await dialog.showSaveDialog({
+      title: kind === 'wav' ? 'Sesi Kaydet' : 'Videoyu Kaydet',
+      defaultPath: suggested,
+      filters,
     })
     if (res.canceled || !res.filePath) return null
     return res.filePath

@@ -1,6 +1,8 @@
-import type { Asset, Project } from '../types'
+import type { Asset, AudioEq, Project } from '../types'
 import { clamp } from './time'
 import { evaluateSpeedAt, mapTimelineToSourceTime } from './speedRamp'
+
+const dbToGain = (db: number) => Math.pow(10, db / 20)
 
 const cache = new Map<string, AudioBuffer | null>()
 const pending = new Map<string, Promise<AudioBuffer | null>>()
@@ -8,6 +10,17 @@ let decodeCtx: AudioContext | null = null
 
 export function cachedBuffer(assetId: string): AudioBuffer | null {
   return cache.get(assetId) ?? null
+}
+
+/** Relink sonrası eski çözülmüş sesi unut. */
+export function clearAudioCache(assetId?: string): void {
+  if (assetId) {
+    cache.delete(assetId)
+    pending.delete(assetId)
+  } else {
+    cache.clear()
+    pending.clear()
+  }
 }
 
 export function ensureAudioBuffer(asset: Asset): Promise<AudioBuffer | null> {
@@ -62,6 +75,8 @@ export interface AudioPlan {
   fadeInRemaining: number
   fadeOutAt: number
   fadeOutDur: number
+  eq?: AudioEq
+  comp?: number
 }
 
 export function buildPlans(project: Project, assets: Asset[], fromTime: number): AudioPlan[] {
@@ -123,6 +138,8 @@ export function buildPlans(project: Project, assets: Asset[], fromTime: number):
         fadeInRemaining: Math.max(0, fadeIn - localStart),
         fadeOutAt: when + Math.max(0, foLocal - localStart),
         fadeOutDur: fadeOut,
+        eq: clip.audioEq,
+        comp: clip.audioComp,
       })
     }
   }
@@ -138,8 +155,54 @@ function schedulePlan(
   const src = ctx.createBufferSource()
   src.buffer = plan.buffer
   src.playbackRate.value = plan.rate
+
+  // Kaynak → EQ → kompresör → fader → hedef
+  let tail: AudioNode = src
+
+  const eq = plan.eq
+  if (eq && (eq.low || eq.mid || eq.high)) {
+    const low = ctx.createBiquadFilter()
+    low.type = 'lowshelf'
+    low.frequency.value = 200
+    low.gain.value = clamp(eq.low ?? 0, -18, 18)
+    tail.connect(low)
+    tail = low
+
+    const mid = ctx.createBiquadFilter()
+    mid.type = 'peaking'
+    mid.frequency.value = 1200
+    mid.Q.value = 1
+    mid.gain.value = clamp(eq.mid ?? 0, -18, 18)
+    tail.connect(mid)
+    tail = mid
+
+    const high = ctx.createBiquadFilter()
+    high.type = 'highshelf'
+    high.frequency.value = 6000
+    high.gain.value = clamp(eq.high ?? 0, -18, 18)
+    tail.connect(high)
+    tail = high
+  }
+
+  const comp = clamp(plan.comp ?? 0, 0, 1)
+  if (comp > 0.01) {
+    const node = ctx.createDynamicsCompressor()
+    node.threshold.value = -18 - 12 * comp
+    node.knee.value = 6 + 18 * comp
+    node.ratio.value = 1 + 7 * comp
+    node.attack.value = 0.01 - 0.006 * comp
+    node.release.value = 0.25
+    tail.connect(node)
+    tail = node
+
+    const makeup = ctx.createGain()
+    makeup.gain.value = dbToGain(comp * 4)
+    tail.connect(makeup)
+    tail = makeup
+  }
+
   const gain = ctx.createGain()
-  src.connect(gain)
+  tail.connect(gain)
   gain.connect(dest)
 
   const t0 = base + plan.when
@@ -166,6 +229,55 @@ function schedulePlan(
   return src
 }
 
+/** Ana çıkışa yumuşak limiter ekler (tepe -1.5 dB). */
+function createLimiter(ctx: BaseAudioContext): DynamicsCompressorNode {
+  const limiter = ctx.createDynamicsCompressor()
+  limiter.threshold.value = -1.5
+  limiter.knee.value = 0
+  limiter.ratio.value = 20
+  limiter.attack.value = 0.003
+  limiter.release.value = 0.25
+  return limiter
+}
+
+/** Stereo AudioBuffer'ı 16-bit PCM WAV'a çevirir. */
+export function audioBufferToWav(buffer: AudioBuffer): ArrayBuffer {
+  const channels = Math.min(2, buffer.numberOfChannels)
+  const frames = buffer.length
+  const sampleRate = buffer.sampleRate
+  const blockAlign = channels * 2
+  const dataSize = frames * blockAlign
+  const ab = new ArrayBuffer(44 + dataSize)
+  const view = new DataView(ab)
+  const str = (offset: number, text: string) => {
+    for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i))
+  }
+  str(0, 'RIFF')
+  view.setUint32(4, 36 + dataSize, true)
+  str(8, 'WAVE')
+  str(12, 'fmt ')
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true)
+  view.setUint16(22, channels, true)
+  view.setUint32(24, sampleRate, true)
+  view.setUint32(28, sampleRate * blockAlign, true)
+  view.setUint16(32, blockAlign, true)
+  view.setUint16(34, 16, true)
+  str(36, 'data')
+  view.setUint32(40, dataSize, true)
+  const chans: Float32Array[] = []
+  for (let c = 0; c < channels; c++) chans.push(buffer.getChannelData(c))
+  let off = 44
+  for (let i = 0; i < frames; i++) {
+    for (let c = 0; c < channels; c++) {
+      const s = clamp(chans[c][i], -1, 1)
+      view.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7fff, true)
+      off += 2
+    }
+  }
+  return ab
+}
+
 export async function renderMix(
   project: Project,
   assets: Asset[],
@@ -187,7 +299,9 @@ export async function renderMix(
   const ctx = new OfflineAudioContext(2, frames, sampleRate)
   const master = ctx.createGain()
   master.gain.value = 1
-  master.connect(ctx.destination)
+  const limiter = createLimiter(ctx)
+  master.connect(limiter)
+  limiter.connect(ctx.destination)
   for (const plan of plans) schedulePlan(ctx, master, plan, 0)
   return ctx.startRendering()
 }
@@ -202,7 +316,9 @@ export class AudioEngine {
     if (!this.ctx) {
       this.ctx = new AudioContext({ latencyHint: 'interactive' })
       this.master = this.ctx.createGain()
-      this.master.connect(this.ctx.destination)
+      const limiter = createLimiter(this.ctx)
+      this.master.connect(limiter)
+      limiter.connect(this.ctx.destination)
     }
     return this.ctx
   }

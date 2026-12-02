@@ -7,7 +7,7 @@ CapCut benzeri, Windows için masaüstü video editörü. Tarayıcıda değil, g
 Hazır kurulum dosyası:
 
 ```
-release\Chester Setup 2.4.0.exe
+release\Chester Setup 2.5.0.exe
 ```
 
 Çalıştırıp kurulumu tamamlayın. Masaüstünde **Chester** kısayolu oluşur.
@@ -31,6 +31,11 @@ Kurulum yapmadan denemek için: `release\win-unpacked\Chester.exe`
 - **Altyazı:** `.srt` ve Whisper `.json` içe aktarma; 7 altyazı stili (Navy, Loud, Dinamik, Hap, Karaoke, Daktilo, Chester). Cue'lar zaman çizelgesinde yazı klibine dönüşür, SRT olarak geri aktarılır.
 - **Sessizlik analizi:** RMS tabanlı sessizlik tespiti; eşik ve minimum süre ayarı, tek tıkla tüm sessizlikleri kesme.
 - **Stil paketleri:** 11 Kilnframe stil paketi; seçili kliplere renk filtresi + efekt + giriş/çıkış geçişi uygular ve ilgili SFX paletini hazırlar.
+- **Otomatik kayıt ve kurtarma:** Proje her değiştiğinde 2.5 sn sonra yedeklenir. Çökme veya elektrik kesintisinden sonra açılışta "Kaydedilmemiş çalışma bulundu" çubuğu çıkar; tek tıkla geri yüklenir. Üretilen SFX'ler IndexedDB'de saklanır, yeniden başlatmada kaybolmaz.
+- **Medya yeniden bağlama:** Proje taşındığında eksik dosyalar için kırmızı uyarı çıkar; klasör seçilir, dosyalar ada göre otomatik eşlenir.
+- **Profesyonel teslim:** MP4/H.264'e ek olarak ProRes 422 (HQ), ProRes 4444 (saydamlık/alpha), PNG dizisi (alpha) ve WAV ses dışa aktarma. ProRes ve PNG, gömülü FFmpeg ile üretilir; ses PCM olarak taşınır.
+- **Ses işleme:** Klip başına 3 bant EQ (bas/orta/tiz), kompresör ve ana çıkışta limiter. Vokal ve Müzik hazır ayarları.
+- **Dayanıklılık:** 200 adımlık geri alma, ses önbelleği temizleme, bozuk dosya yerine yer tutucu.
 - **Geçişler:** 339 geçiş türü; kategori filtreleri, şekil maskeleri ve ATOM/Spunkram paketi (Bokeh, Film Burn, Glitch, Pan, Zoom).
 - **Spunkram / ATOM kütüphanesi:** Gömülü Bokeh, Film Burn, Glitch ve VHS overlay videoları ile 21 geçiş/arayüz ses efekti. Kitaplık sekmesinden tek tıkla zaman çizelgesine eklenir.
 - **Geri al / yinele:** 80 adıma kadar.

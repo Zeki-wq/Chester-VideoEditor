@@ -27,6 +27,17 @@ import {
 import { clamp, uid } from './lib/time'
 import { buildAsset, type ImportSource } from './lib/media'
 import { bridge } from './lib/media'
+import { deleteBlob } from './lib/blobStore'
+import { rebuildAssets, serializeProject } from './lib/projectFile'
+import { clearAudioCache } from './lib/audio'
+import {
+  clearAutosave,
+  flushAutosave,
+  formatAutosaveTime,
+  readAutosave,
+  writeAutosave,
+  type AutosaveSnapshot,
+} from './lib/autosave'
 import { effectDefaults, makeEffect } from './lib/effects'
 import { DEFAULT_MASK, type MaskConfig } from './lib/masks'
 import {
@@ -227,6 +238,8 @@ interface EditorState {
   clipboard: Clip[]
   toast: { id: number; text: string } | null
   lastHistoryAt: number
+  autosavePending: AutosaveSnapshot | null
+  autosaveAt: number | null
 
   setPlayhead: (t: number) => void
   stepFrames: (frames: number) => void
@@ -293,6 +306,9 @@ interface EditorState {
 
   saveProjectFile: () => Promise<string | null>
   loadProjectFile: () => Promise<boolean>
+  restoreAutosave: () => Promise<boolean>
+  discardAutosave: () => void
+  relinkAssets: () => Promise<number>
 }
 
 export const useEditor = create<EditorState>((set, get) => ({
@@ -311,6 +327,8 @@ export const useEditor = create<EditorState>((set, get) => ({
   clipboard: [],
   toast: null,
   lastHistoryAt: 0,
+  autosavePending: readAutosave(),
+  autosaveAt: null,
 
   setPlayhead: (t) =>
     set((s) => {
@@ -351,9 +369,9 @@ export const useEditor = create<EditorState>((set, get) => ({
   pushHistory: (force = false) => {
     const s = get()
     const now = Date.now()
-    if (!force && now - s.lastHistoryAt < 450) return
+    if (!force && now - s.lastHistoryAt < 300) return
     set({
-      history: [...s.history.slice(-79), s.project],
+      history: [...s.history.slice(-199), s.project],
       future: [],
       lastHistoryAt: now,
     })
@@ -439,6 +457,7 @@ export const useEditor = create<EditorState>((set, get) => ({
       project: { ...s.project, clips: s.project.clips.filter((c) => c.assetId !== assetId) },
       selected: [],
     })
+    void deleteBlob(assetId)
     get().notify('Medya ve ilgili klipler kaldırıldı')
   },
 
@@ -1137,24 +1156,13 @@ export const useEditor = create<EditorState>((set, get) => ({
       return null
     }
     const { project, assets } = get()
-    const payload: SavedProject = {
-      version: 2,
-      project,
-      assets: assets.map((a) => ({
-        id: a.id,
-        name: a.name,
-        kind: a.kind,
-        path: a.path,
-        duration: a.duration,
-        width: a.width,
-        height: a.height,
-        thumbnail: a.thumbnail,
-        hasAudio: a.hasAudio,
-        size: a.size,
-      })),
+    flushAutosave()
+    const file = await bridge.saveProject(JSON.stringify(serializeProject(project, assets), null, 2))
+    if (file) {
+      clearAutosave()
+      set({ autosavePending: null, autosaveAt: Date.now() })
+      get().notify('Proje kaydedildi')
     }
-    const file = await bridge.saveProject(JSON.stringify(payload, null, 2))
-    if (file) get().notify('Proje kaydedildi')
     return file
   },
 
@@ -1164,20 +1172,7 @@ export const useEditor = create<EditorState>((set, get) => ({
     if (!res) return false
     try {
       const data = JSON.parse(res.data) as SavedProject
-      const assets: Asset[] = []
-      for (const a of data.assets ?? []) {
-        if (a.path) {
-          try {
-            const built = await buildAsset({ name: a.name, path: a.path, size: a.size })
-            built.id = a.id
-            assets.push(built)
-            continue
-          } catch {
-            // dosya bulunamadıysa yer tutucu ekle
-          }
-        }
-        assets.push({ ...a, url: '' })
-      }
+      const assets = await rebuildAssets(data.assets)
       const project = normalizeProject(data.project)
       set({
         project,
@@ -1188,14 +1183,97 @@ export const useEditor = create<EditorState>((set, get) => ({
         history: [],
         future: [],
         tool: 'select',
+        autosavePending: null,
+        autosaveAt: null,
       })
-      get().notify('Proje açıldı')
+      const missing = assets.filter((a) => a.missing).length
+      if (missing) {
+        get().notify(`Proje açıldı — ${missing} medya bulunamadı`)
+      } else {
+        get().notify('Proje açıldı')
+      }
       return true
     } catch (err) {
       console.warn(err)
       get().notify('Proje dosyası okunamadı')
       return false
     }
+  },
+
+  restoreAutosave: async () => {
+    const snap = get().autosavePending
+    if (!snap) return false
+    try {
+      const assets = await rebuildAssets(snap.data.assets)
+      const project = normalizeProject(snap.data.project)
+      set({
+        project,
+        assets,
+        selected: [],
+        playhead: 0,
+        playing: false,
+        history: [],
+        future: [],
+        tool: 'select',
+        autosavePending: null,
+        autosaveAt: snap.savedAt,
+      })
+      const missing = assets.filter((a) => a.missing).length
+      get().notify(
+        missing
+          ? `Otomatik kayıt geri yüklendi (${formatAutosaveTime(snap.savedAt)}) — ${missing} medya eksik`
+          : `Otomatik kayıt geri yüklendi (${formatAutosaveTime(snap.savedAt)})`,
+      )
+      return true
+    } catch (err) {
+      console.warn(err)
+      get().notify('Otomatik kayıt geri yüklenemedi')
+      return false
+    }
+  },
+
+  discardAutosave: () => {
+    clearAutosave()
+    set({ autosavePending: null })
+    get().notify('Otomatik kayıt yok sayıldı')
+  },
+
+  relinkAssets: async () => {
+    if (!bridge) return 0
+    const missing = get().assets.filter((a) => a.missing)
+    if (!missing.length) {
+      get().notify('Eksik medya yok')
+      return 0
+    }
+    const files = await bridge.relinkFolder()
+    if (!files.length) return 0
+    const byName = new Map<string, { name: string; path: string; size?: number }>()
+    for (const f of files) byName.set(f.name.toLowerCase(), f)
+    const assets = [...get().assets]
+    let fixed = 0
+    for (const m of missing) {
+      const hit = byName.get(m.name.toLowerCase())
+      if (!hit) continue
+      try {
+        const built = await buildAsset({ name: hit.name, path: hit.path, size: hit.size })
+        built.id = m.id
+        built.thumbnail = built.thumbnail ?? m.thumbnail
+        const idx = assets.findIndex((a) => a.id === m.id)
+        if (idx < 0) continue
+        assets[idx] = built
+        clearAudioCache(m.id)
+        fixed++
+      } catch (err) {
+        console.warn('Yeniden bağlama başarısız', hit.path, err)
+      }
+    }
+    if (fixed) {
+      set({ assets })
+      get().notify(`${fixed} medya yeniden bağlandı`)
+    } else {
+      get().notify('Eşleşen dosya bulunamadı')
+    }
+    return fixed
   },
 }))
 

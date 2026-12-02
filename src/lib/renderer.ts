@@ -2920,9 +2920,9 @@ export class Renderer {
   private scratch = document.createElement('canvas')
   private scratchCtx: CanvasRenderingContext2D
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, opaque = true) {
     this.canvas = canvas
-    const ctx = canvas.getContext('2d', { alpha: false })
+    const ctx = canvas.getContext('2d', { alpha: !opaque })
     if (!ctx) throw new Error('Canvas 2D bağlamı oluşturulamadı')
     this.ctx = ctx
     const lctx = this.layer.getContext('2d')
@@ -2961,7 +2961,13 @@ export class Renderer {
     return this.scratchCtx
   }
 
-  draw(project: Project, assets: Asset[], media: MediaStore, time: number): void {
+  draw(
+    project: Project,
+    assets: Asset[],
+    media: MediaStore,
+    time: number,
+    options?: { transparent?: boolean },
+  ): void {
     const ctx = this.ctx
     const W = project.width
     const H = project.height
@@ -2971,8 +2977,12 @@ export class Renderer {
     ctx.globalAlpha = 1
     ctx.globalCompositeOperation = 'source-over'
     ctx.filter = 'none'
-    ctx.fillStyle = project.background || '#000000'
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height)
+    if (options?.transparent) {
+      ctx.clearRect(0, 0, this.canvas.width, this.canvas.height)
+    } else {
+      ctx.fillStyle = project.background || '#000000'
+      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height)
+    }
     ctx.setTransform(scale, 0, 0, scale, 0, 0)
     ctx.imageSmoothingEnabled = true
     ctx.imageSmoothingQuality = 'high'

@@ -11,6 +11,7 @@ import { projectDuration } from './types'
 import { importFromFiles } from './lib/media'
 import { ensureAllAudioBuffers } from './lib/audio'
 import { useLibrary } from './lib/library'
+import { flushAutosave, formatAutosaveTime, scheduleAutosave, writeAutosave } from './lib/autosave'
 
 const FONT_EXT = ['ttf', 'otf', 'woff', 'woff2']
 
@@ -21,6 +22,10 @@ export default function App() {
   const dragDepth = useRef(0)
   const assets = useEditor((s) => s.assets)
   const toast = useEditor((s) => s.toast)
+  const autosavePending = useEditor((s) => s.autosavePending)
+  const hasClips = useEditor((s) => s.project.clips.length > 0)
+  const missingCount = useEditor((s) => s.assets.filter((a) => a.missing).length)
+  const autosaveAt = useEditor((s) => s.autosaveAt)
 
   useEffect(() => {
     void useLibrary.getState().load()
@@ -29,6 +34,25 @@ export default function App() {
   useEffect(() => {
     ensureAllAudioBuffers(assets)
   }, [assets])
+
+  // Otomatik kayıt: proje değiştikçe debounce'lu yedek.
+  useEffect(() => {
+    const unsubscribe = useEditor.subscribe((s, prev) => {
+      if (s.project === prev.project && s.assets === prev.assets) return
+      scheduleAutosave(s.project, s.assets, () => useEditor.setState({ autosaveAt: Date.now() }))
+    })
+    const onUnload = () => {
+      flushAutosave()
+      const s = useEditor.getState()
+      if (s.project.clips.length) writeAutosave(s.project, s.assets)
+    }
+    window.addEventListener('beforeunload', onUnload)
+    return () => {
+      unsubscribe()
+      window.removeEventListener('beforeunload', onUnload)
+      flushAutosave()
+    }
+  }, [])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -219,6 +243,33 @@ export default function App() {
       }}
     >
       <TopBar onExport={() => setExportOpen(true)} onHelp={() => setShowHelp(true)} />
+
+      {autosavePending && !hasClips ? (
+        <div className="recovery-bar">
+          <span>
+            Kaydedilmemiş çalışma bulundu — {formatAutosaveTime(autosavePending.savedAt)}
+          </span>
+          <button type="button" className="recovery-primary" onClick={() => void useEditor.getState().restoreAutosave()}>
+            Geri yükle
+          </button>
+          <button type="button" onClick={() => useEditor.getState().discardAutosave()}>
+            Yoksay
+          </button>
+        </div>
+      ) : null}
+
+      {missingCount > 0 ? (
+        <div className="recovery-bar warn">
+          <span>{missingCount} medya dosyası bulunamadı</span>
+          <button type="button" className="recovery-primary" onClick={() => void useEditor.getState().relinkAssets()}>
+            Yeniden bağla
+          </button>
+        </div>
+      ) : null}
+
+      {autosaveAt && hasClips ? (
+        <div className="autosave-note">Otomatik kayıt: {formatAutosaveTime(autosaveAt)}</div>
+      ) : null}
 
       <div className="app-body">
         <MediaPanel />

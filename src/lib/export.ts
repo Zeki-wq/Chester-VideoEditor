@@ -2,11 +2,13 @@ import { Muxer, StreamTarget } from 'mp4-muxer'
 import type { Asset, Project } from '../types'
 import { projectDuration } from '../types'
 import { MediaStore, Renderer, syncMediaAt } from './renderer'
-import { renderMix } from './audio'
+import { audioBufferToWav, renderMix } from './audio'
 import { bridge } from './media'
 
 const tick = (ms = 0) => new Promise<void>((r) => setTimeout(r, ms))
 const MB = 1024 * 1024
+
+export type ExportFormat = 'mp4' | 'prores422' | 'prores4444' | 'pngseq' | 'wav'
 
 export interface ExportSettings {
   width: number
@@ -14,6 +16,7 @@ export interface ExportSettings {
   fps: number
   bitrate: number
   filename: string
+  format?: ExportFormat
 }
 
 /** Diske sıralı olmayan (position tabanlı) yazma yapan hedef. */
@@ -155,6 +158,20 @@ export function createFileSink(filePath: string): ExportSink | null {
 }
 
 export async function exportProject(
+  project: Project,
+  assets: Asset[],
+  settings: ExportSettings,
+  onProgress: (p: ExportProgress) => void,
+  isCancelled: () => boolean,
+  sink: ExportSink,
+): Promise<ExportResult> {
+  const format = settings.format ?? 'mp4'
+  if (format === 'wav') return exportAudioOnly(project, assets, settings, onProgress, isCancelled)
+  if (format === 'mp4') return exportMp4(project, assets, settings, onProgress, isCancelled, sink)
+  return exportFrames(project, assets, settings, format, onProgress, isCancelled)
+}
+
+async function exportMp4(
   project: Project,
   assets: Asset[],
   settings: ExportSettings,
@@ -383,4 +400,131 @@ export async function exportProject(
   })
 
   return { size: queue.end, frames: totalFrames }
+}
+
+/* ── ProRes / PNG dizisi (FFmpeg) ───────────────────────────── */
+
+async function exportFrames(
+  project: Project,
+  assets: Asset[],
+  settings: ExportSettings,
+  format: 'prores422' | 'prores4444' | 'pngseq',
+  onProgress: (p: ExportProgress) => void,
+  isCancelled: () => boolean,
+): Promise<ExportResult> {
+  if (!bridge) throw new Error('Dışa aktarma masaüstü uygulamasında kullanılabilir')
+  if (!(await bridge.ffmpegAvailable())) {
+    throw new Error('FFmpeg bulunamadı. Kurulumu yeniden çalıştırın.')
+  }
+
+  const duration = projectDuration(project)
+  if (duration <= 0) throw new Error('Zaman çizelgesinde klip yok')
+
+  const width = Math.max(2, Math.round(settings.width / 2) * 2)
+  const height = Math.max(2, Math.round(settings.height / 2) * 2)
+  const fps = settings.fps
+  const totalFrames = Math.max(1, Math.ceil(duration * fps))
+  const transparent = format === 'prores4444' || format === 'pngseq'
+
+  onProgress({ phase: 'prepare', ratio: 0, frame: 0, totalFrames, eta: 0, message: 'Medya hazırlanıyor...' })
+
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const renderer = new Renderer(canvas, !transparent)
+  const media = new MediaStore()
+  media.ensureAll(assets)
+  await media.whenReady(assets)
+  if (isCancelled()) throw new ExportCancelled()
+
+  onProgress({ phase: 'audio', ratio: 0.01, frame: 0, totalFrames, eta: 0, message: 'Ses miksleniyor...' })
+  const audioBuffer = await renderMix(project, assets, duration, 48000)
+  if (isCancelled()) throw new ExportCancelled()
+
+  const audioData = audioBuffer ? new Uint8Array(audioBufferToWav(audioBuffer)) : undefined
+  const sessionId = await bridge.ffmpegStart({
+    outputPath: settings.filename,
+    width,
+    height,
+    fps,
+    format,
+    audioData,
+  })
+
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Canvas bağlamı alınamadı')
+
+  let closed = false
+  try {
+    const started = performance.now()
+    for (let i = 0; i < totalFrames; i++) {
+      if (isCancelled()) throw new ExportCancelled()
+      const t = Math.min(Math.max(0, duration - 0.0005), i / fps)
+      await syncMediaAt(media, project, assets, t)
+      renderer.draw(project, assets, media, t, { transparent })
+      const pixels = ctx.getImageData(0, 0, width, height).data
+      await bridge.ffmpegFrame(sessionId, pixels)
+
+      if (i % 2 === 0 || i === totalFrames - 1) {
+        const elapsed = (performance.now() - started) / 1000
+        const rate = (i + 1) / Math.max(0.001, elapsed)
+        onProgress({
+          phase: 'video',
+          ratio: 0.05 + 0.9 * ((i + 1) / totalFrames),
+          frame: i + 1,
+          totalFrames,
+          eta: (totalFrames - i - 1) / Math.max(0.001, rate),
+          message: `Kare ${i + 1} / ${totalFrames}`,
+        })
+      }
+    }
+
+    onProgress({
+      phase: 'mux',
+      ratio: 0.97,
+      frame: totalFrames,
+      totalFrames,
+      eta: 0,
+      message: format === 'pngseq' ? 'PNG kareleri yazılıyor...' : 'ProRes dosyası tamamlanıyor...',
+    })
+    const res = await bridge.ffmpegFinish(sessionId)
+    closed = true
+    if (!res.ok) throw new Error(res.error || 'FFmpeg işlemi başarısız')
+    onProgress({ phase: 'mux', ratio: 1, frame: totalFrames, totalFrames, eta: 0, message: 'Tamamlandı' })
+    return { size: res.size ?? 0, frames: totalFrames }
+  } catch (err) {
+    if (!closed) {
+      try {
+        await bridge.ffmpegCancel(sessionId)
+      } catch {}
+    }
+    throw err
+  } finally {
+    media.dispose()
+  }
+}
+
+/* ── Ses (WAV) ──────────────────────────────────────────────── */
+
+async function exportAudioOnly(
+  project: Project,
+  assets: Asset[],
+  settings: ExportSettings,
+  onProgress: (p: ExportProgress) => void,
+  isCancelled: () => boolean,
+): Promise<ExportResult> {
+  if (!bridge) throw new Error('Dışa aktarma masaüstü uygulamasında kullanılabilir')
+  const duration = projectDuration(project)
+  if (duration <= 0) throw new Error('Zaman çizelgesinde klip yok')
+
+  onProgress({ phase: 'audio', ratio: 0.1, frame: 0, totalFrames: 0, eta: 0, message: 'Ses miksleniyor...' })
+  const buffer = await renderMix(project, assets, duration, 48000)
+  if (!buffer) throw new Error('Dışa aktarılacak ses yok')
+  if (isCancelled()) throw new ExportCancelled()
+
+  const wav = audioBufferToWav(buffer)
+  onProgress({ phase: 'mux', ratio: 0.85, frame: 0, totalFrames: 0, eta: 0, message: 'WAV yazılıyor...' })
+  await bridge.writeFileBuffer(settings.filename, new Uint8Array(wav))
+  onProgress({ phase: 'mux', ratio: 1, frame: 0, totalFrames: 0, eta: 0, message: 'Tamamlandı' })
+  return { size: wav.byteLength, frames: 0 }
 }

@@ -514,6 +514,15 @@ export interface Asset {
   thumbnail?: string
   hasAudio: boolean
   size: number
+  /** Proje açılırken dosya bulunamadıysa işaretlenir. */
+  missing?: boolean
+}
+
+/** Kanal EQ'u — değerler dB cinsinden (-12..+12). */
+export interface AudioEq {
+  low: number
+  mid: number
+  high: number
 }
 
 export interface TextProps {
@@ -627,6 +636,10 @@ export interface Clip {
   lutAmount?: number
   /** CapCut tarzı hız eğrisi noktaları (0..1 normalize zaman). */
   speedRamp?: SpeedPoint[]
+  /** Ses EQ'u (dB). Tanımsızsa düz. */
+  audioEq?: AudioEq
+  /** Kompresör miktarı 0..1 (0 = kapalı). */
+  audioComp?: number
 }
 
 export interface Track {

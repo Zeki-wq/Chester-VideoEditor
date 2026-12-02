@@ -1,5 +1,6 @@
 import type { Asset, AssetKind } from '../types'
 import { uid } from './time'
+import { putBlob } from './blobStore'
 
 export interface Bridge {
   isDesktop: boolean
@@ -9,6 +10,14 @@ export interface Bridge {
   pathForFile(file: File): string
   openMedia(): Promise<Array<{ path: string; name: string }>>
   chooseSavePath(name: string): Promise<string | null>
+  chooseExportPath(name: string, kind: ExportTarget): Promise<string | null>
+  relinkFolder(): Promise<Array<{ name: string; path: string; size?: number }>>
+  writeFileBuffer(p: string, data: Uint8Array): Promise<boolean>
+  ffmpegAvailable(): Promise<boolean>
+  ffmpegStart(opts: FfmpegStartOptions): Promise<string>
+  ffmpegFrame(id: string, data: Uint8Array | Uint8ClampedArray): Promise<boolean>
+  ffmpegFinish(id: string): Promise<{ ok: boolean; error?: string; size?: number }>
+  ffmpegCancel(id: string): Promise<boolean>
   writeStart(p: string): Promise<boolean>
   writeChunk(p: string, chunk: Uint8Array, position?: number): Promise<boolean>
   writeEnd(p: string): Promise<boolean>
@@ -161,6 +170,18 @@ export interface ImportSource {
   size?: number
 }
 
+/** Dışa aktarma hedef türü — kaydetme diyaloğunun filtresini belirler. */
+export type ExportTarget = 'mp4' | 'mov' | 'wav' | 'pngseq'
+
+export interface FfmpegStartOptions {
+  outputPath: string
+  width: number
+  height: number
+  fps: number
+  format: 'prores422' | 'prores4444' | 'pngseq'
+  audioData?: ArrayBuffer | Uint8Array
+}
+
 export async function buildAsset(source: ImportSource): Promise<Asset> {
   const kind = kindFromName(source.name)
   const url = source.url ?? (source.path && bridge ? bridge.mediaUrl(source.path) : '')
@@ -229,7 +250,9 @@ export async function importFromFiles(files: File[]): Promise<Asset[]> {
       if (path) {
         out.push(await buildAsset({ name: file.name, path, size: file.size }))
       } else {
-        out.push(await buildAsset({ name: file.name, url: URL.createObjectURL(file), size: file.size }))
+        const asset = await buildAsset({ name: file.name, url: URL.createObjectURL(file), size: file.size })
+        void putBlob(asset.id, file)
+        out.push(asset)
       }
     } catch (err) {
       console.warn('Medya yüklenemedi', file.name, err)

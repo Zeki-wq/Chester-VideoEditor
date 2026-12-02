@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { Check, FolderOpen, X } from 'lucide-react'
 import { useEditor } from '../store'
 import { projectDuration } from '../types'
-import { bridge } from '../lib/media'
+import { bridge, type ExportTarget } from '../lib/media'
 import {
   ExportCancelled,
   createFileSink,
   estimateBitrate,
   exportProject,
+  type ExportFormat,
   type ExportProgress,
 } from '../lib/export'
 import { Button, Modal } from './ui'
@@ -24,6 +25,23 @@ const QUALITIES = [
   { value: 1, label: 'Standart', desc: 'Dengeli boyut' },
   { value: 2, label: 'Yüksek', desc: 'Önerilen' },
   { value: 3, label: 'Ultra', desc: 'Maksimum kalite' },
+]
+
+interface FormatOption {
+  id: ExportFormat
+  label: string
+  desc: string
+  target: ExportTarget
+  ext: string
+  bitsPerPixel?: number
+}
+
+const FORMATS: FormatOption[] = [
+  { id: 'mp4', label: 'MP4 · H.264', desc: 'Sosyal medya', target: 'mp4', ext: 'mp4' },
+  { id: 'prores422', label: 'ProRes 422', desc: 'Kurgu / arşiv', target: 'mov', ext: 'mov', bitsPerPixel: 3.3 },
+  { id: 'prores4444', label: 'ProRes 4444', desc: 'Saydamlık (alpha)', target: 'mov', ext: 'mov', bitsPerPixel: 5.2 },
+  { id: 'pngseq', label: 'PNG dizisi', desc: 'Kare kare + alpha', target: 'pngseq', ext: '' },
+  { id: 'wav', label: 'WAV ses', desc: 'Sadece ses', target: 'wav', ext: 'wav' },
 ]
 
 function even(n: number) {
@@ -50,6 +68,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const [height, setHeight] = useState(1080)
   const [fps, setFps] = useState(project.fps)
   const [quality, setQuality] = useState(2)
+  const [format, setFormat] = useState<ExportFormat>('mp4')
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState<ExportProgress | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -60,7 +79,17 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const width = even((height * project.width) / project.height)
   const outHeight = even(height)
   const bitrate = estimateBitrate(width, outHeight, fps, quality)
-  const estimated = (bitrate * duration) / 8 + (192_000 * duration) / 8
+  const formatInfo = FORMATS.find((f) => f.id === format) ?? FORMATS[0]
+  const isPicture = format !== 'wav'
+  const isMp4 = format === 'mp4'
+  const totalFrames = Math.max(1, Math.ceil(duration * fps))
+  const estimated = !isPicture
+    ? 48000 * 2 * 2 * duration
+    : isMp4
+      ? (bitrate + 192_000) * duration / 8
+      : format === 'pngseq'
+        ? width * outHeight * totalFrames * 0.9
+        : (width * outHeight * fps * duration * (formatInfo.bitsPerPixel ?? 3.3)) / 8
 
   useEffect(() => {
     if (!open) return
@@ -86,7 +115,11 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       return
     }
     const safeName = (project.name || 'chester').replace(/[\\/:*?"<>|]/g, '-').trim() || 'chester'
-    const path = await bridge.chooseSavePath(`${safeName}.mp4`)
+    const suggested =
+      formatInfo.id === 'pngseq'
+        ? ''
+        : `${safeName}.${formatInfo.ext || 'mp4'}`
+    const path = await bridge.chooseExportPath(suggested, formatInfo.target)
     if (!path) return
     const sink = createFileSink(path)
     if (!sink) {
@@ -105,7 +138,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       const result = await exportProject(
         project,
         assets,
-        { width, height: outHeight, fps, bitrate, filename: path },
+        { width, height: outHeight, fps, bitrate, filename: path, format },
         (p) => {
           if (!cancelled.current) setProgress(p)
         },
@@ -113,7 +146,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
         sink,
       )
       setDone({ path, size: result.size })
-      notify('Video kaydedildi')
+      notify(format === 'wav' ? 'Ses kaydedildi' : 'Dışa aktarma tamamlandı')
     } catch (err) {
       if (err instanceof ExportCancelled || cancelled.current) {
         setError('Dışa aktarma iptal edildi.')
@@ -138,7 +171,8 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
           <h4>Video hazır!</h4>
           <p>{done.path}</p>
           <p>
-            {formatMB(done.size)} · {width}×{outHeight} · {fps} fps · H.264
+            {formatMB(done.size)} · {isPicture ? `${width}×${outHeight} · ${fps} fps · ` : ''}
+            {formatInfo.label}
           </p>
           <div className="btn-row">
             <Button variant="soft" onClick={() => void bridge?.showInFolder(done.path)}>
@@ -151,70 +185,97 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
         </div>
       ) : (
         <>
-          <div className="export-label">Çözünürlük</div>
+          <div className="export-label">Format</div>
           <div className="export-grid">
-            {RESOLUTIONS.map((r) => {
-              const w = even((r.h * project.width) / project.height)
-              return (
-                <button
-                  key={r.label}
-                  type="button"
-                  className={`export-option ${height === r.h ? 'active' : ''}`}
-                  onClick={() => setHeight(r.h)}
-                  disabled={busy}
-                >
-                  <span>{r.label}</span>
-                  <em>
-                    {w}×{even(r.h)}
-                  </em>
-                </button>
-              )
-            })}
-          </div>
-
-          <div className="export-label">Kare Hızı</div>
-          <div className="export-grid">
-            {fpsOptions.map((f) => (
+            {FORMATS.map((f) => (
               <button
-                key={f}
+                key={f.id}
                 type="button"
-                className={`export-option ${fps === f ? 'active' : ''}`}
-                onClick={() => setFps(f)}
+                className={`export-option ${format === f.id ? 'active' : ''}`}
+                onClick={() => setFormat(f.id)}
                 disabled={busy}
               >
-                <span>{f} fps</span>
-                <em>{f === project.fps ? 'Proje' : f >= 60 ? 'Akıcı' : 'Sinema'}</em>
+                <span>{f.label}</span>
+                <em>{f.desc}</em>
               </button>
             ))}
           </div>
 
-          <div className="export-label">Kalite</div>
-          <div className="export-grid">
-            {QUALITIES.map((q) => (
-              <button
-                key={q.value}
-                type="button"
-                className={`export-option ${quality === q.value ? 'active' : ''}`}
-                onClick={() => setQuality(q.value)}
-                disabled={busy}
-              >
-                <span>{q.label}</span>
-                <em>{q.desc}</em>
-              </button>
-            ))}
-          </div>
+          {isPicture ? (
+            <>
+              <div className="export-label">Çözünürlük</div>
+              <div className="export-grid">
+                {RESOLUTIONS.map((r) => {
+                  const w = even((r.h * project.width) / project.height)
+                  return (
+                    <button
+                      key={r.label}
+                      type="button"
+                      className={`export-option ${height === r.h ? 'active' : ''}`}
+                      onClick={() => setHeight(r.h)}
+                      disabled={busy}
+                    >
+                      <span>{r.label}</span>
+                      <em>
+                        {w}×{even(r.h)}
+                      </em>
+                    </button>
+                  )
+                })}
+              </div>
+
+              <div className="export-label">Kare Hızı</div>
+              <div className="export-grid">
+                {fpsOptions.map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    className={`export-option ${fps === f ? 'active' : ''}`}
+                    onClick={() => setFps(f)}
+                    disabled={busy}
+                  >
+                    <span>{f} fps</span>
+                    <em>{f === project.fps ? 'Proje' : f >= 60 ? 'Akıcı' : 'Sinema'}</em>
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : null}
+
+          {isMp4 ? (
+            <>
+              <div className="export-label">Kalite</div>
+              <div className="export-grid">
+                {QUALITIES.map((q) => (
+                  <button
+                    key={q.value}
+                    type="button"
+                    className={`export-option ${quality === q.value ? 'active' : ''}`}
+                    onClick={() => setQuality(q.value)}
+                    disabled={busy}
+                  >
+                    <span>{q.label}</span>
+                    <em>{q.desc}</em>
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : null}
 
           <div className="export-summary">
             <div className="row">
               <span>Çıktı</span>
               <strong>
-                {width}×{outHeight} · {fps} fps · H.264 / AAC
+                {isPicture ? `${width}×${outHeight} · ${fps} fps · ` : ''}
+                {formatInfo.label}
               </strong>
             </div>
-            <div className="row">
-              <span>Bit hızı</span>
-              <strong>{(bitrate / 1_000_000).toFixed(1)} Mbps</strong>
-            </div>
+            {isMp4 ? (
+              <div className="row">
+                <span>Bit hızı</span>
+                <strong>{(bitrate / 1_000_000).toFixed(1)} Mbps</strong>
+              </div>
+            ) : null}
             <div className="row">
               <span>Tahmini boyut</span>
               <strong>{formatMB(estimated)}</strong>
@@ -223,6 +284,18 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
               <span>Süre</span>
               <strong>{formatClock(duration)}</strong>
             </div>
+            {format === 'prores4444' ? (
+              <div className="row">
+                <span>Not</span>
+                <strong>Saydam arka plan destekler</strong>
+              </div>
+            ) : null}
+            {format === 'pngseq' ? (
+              <div className="row">
+                <span>Not</span>
+                <strong>Seçilen klasöre frame_00001.png…</strong>
+              </div>
+            ) : null}
           </div>
 
           {error ? <div className="export-error">{error}</div> : null}

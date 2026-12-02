@@ -904,6 +904,64 @@ function ClipInspector({ clip }: { clip: Clip }) {
             onChange={(v) => updateClip(clip.id, { audioFadeOut: v })}
             format={(v) => `${v.toFixed(2)} sn`}
           />
+          <div className="audio-fx-head">Ses İşleme</div>
+          <Slider
+            label="Bas"
+            value={clip.audioEq?.low ?? 0}
+            min={-12}
+            max={12}
+            step={0.5}
+            disabled={clip.muted}
+            onChange={(v) => updateClip(clip.id, { audioEq: { ...(clip.audioEq ?? { low: 0, mid: 0, high: 0 }), low: v } })}
+            format={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`}
+          />
+          <Slider
+            label="Orta"
+            value={clip.audioEq?.mid ?? 0}
+            min={-12}
+            max={12}
+            step={0.5}
+            disabled={clip.muted}
+            onChange={(v) => updateClip(clip.id, { audioEq: { ...(clip.audioEq ?? { low: 0, mid: 0, high: 0 }), mid: v } })}
+            format={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`}
+          />
+          <Slider
+            label="Tiz"
+            value={clip.audioEq?.high ?? 0}
+            min={-12}
+            max={12}
+            step={0.5}
+            disabled={clip.muted}
+            onChange={(v) => updateClip(clip.id, { audioEq: { ...(clip.audioEq ?? { low: 0, mid: 0, high: 0 }), high: v } })}
+            format={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`}
+          />
+          <Slider
+            label="Kompresör"
+            value={clip.audioComp ?? 0}
+            min={0}
+            max={1}
+            step={0.01}
+            disabled={clip.muted}
+            onChange={(v) => updateClip(clip.id, { audioComp: v })}
+            format={(v) => (v < 0.01 ? 'Kapalı' : `${Math.round(v * 100)}%`)}
+          />
+          <div className="field-row">
+            <Button
+              onClick={() => updateClip(clip.id, { audioEq: { low: -2, mid: 3, high: 2 }, audioComp: 0.5 })}
+              title="Konuşmayı öne çıkar"
+            >
+              Vokal
+            </Button>
+            <Button
+              onClick={() => updateClip(clip.id, { audioEq: { low: 3, mid: -2, high: 1 }, audioComp: 0.3 })}
+              title="Müzik için yumuşak EQ"
+            >
+              Müzik
+            </Button>
+            <Button onClick={() => updateClip(clip.id, { audioEq: { low: 0, mid: 0, high: 0 }, audioComp: 0 })}>
+              Sıfırla
+            </Button>
+          </div>
         </Section>
       ) : null}
 

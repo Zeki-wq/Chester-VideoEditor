@@ -3328,3 +3328,59 @@ input[type='range']:disabled::-webkit-slider-thumb {
 .style-pack-actions .btn {
   flex: 1;
 }
+
+/* ¦¦ Otomatik kayýt / kurtarma ¦¦ */
+.recovery-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  font-size: 11px;
+  color: var(--text);
+  background: rgba(232, 163, 61, 0.1);
+  border-bottom: 1px solid var(--accent-line);
+}
+.recovery-bar.warn {
+  background: rgba(217, 104, 104, 0.1);
+  border-bottom-color: rgba(217, 104, 104, 0.45);
+}
+.recovery-bar span {
+  flex: 1;
+}
+.recovery-bar button {
+  padding: 3px 10px;
+  font-size: 10px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: var(--panel2);
+  color: var(--text);
+  cursor: pointer;
+}
+.recovery-bar button:hover {
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+.recovery-bar button.recovery-primary {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+.autosave-note {
+  position: absolute;
+  right: 14px;
+  bottom: 8px;
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--muted);
+  pointer-events: none;
+  opacity: 0.7;
+}
+.audio-fx-head {
+  margin: 8px 0 2px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}

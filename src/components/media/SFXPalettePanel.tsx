@@ -11,6 +11,7 @@ import {
 } from '../../lib/sfxPalette'
 import { createWavBlob, renderPaletteSound } from '../../lib/sfxSynth'
 import { buildAsset } from '../../lib/media'
+import { putBlob } from '../../lib/blobStore'
 import { Button } from '../ui'
 
 export function SFXPalettePanel() {
@@ -39,6 +40,7 @@ export function SFXPalettePanel() {
         const url = URL.createObjectURL(blob)
         const asset = await buildAsset({ name: `${soundName}.wav`, url, size: blob.size })
         addAsset(asset)
+        void putBlob(asset.id, blob)
         notify(`“${soundName}” zaman çizelgesine eklendi`)
       } catch (err) {
         console.warn('SFX eklenemedi', err)
@@ -62,6 +64,7 @@ export function SFXPalettePanel() {
       const url = URL.createObjectURL(blob)
       const asset = await buildAsset({ name: `${activeId}-oda-tonu.wav`, url, size: blob.size })
       addAsset(asset)
+      void putBlob(asset.id, blob)
       notify('Oda tonu eklendi (10 sn)')
     } catch (err) {
       console.warn('Oda tonu eklenemedi', err)
