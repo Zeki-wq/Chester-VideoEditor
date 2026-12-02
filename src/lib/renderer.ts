@@ -2275,40 +2275,6 @@ function effectFilterCss(effects: ClipEffect[]): string {
       case 'saturation':
         parts.push(`saturate(${clamp(Number(effectParam(e, 'amount', 1)), 0, 4).toFixed(3)})`)
         break
-      case 'vibrance': {
-        const v = Number(effectParam(e, 'amount', 0.3))
-        parts.push(`saturate(${clamp(1 + v * 0.7, 0, 4).toFixed(3)})`)
-        break
-      }
-      case 'highlights': {
-        const h = Number(effectParam(e, 'amount', 0))
-        parts.push(`brightness(${clamp(1 + h * 0.18, 0.2, 3).toFixed(3)})`)
-        break
-      }
-      case 'shadows': {
-        const s = Number(effectParam(e, 'amount', 0))
-        parts.push(`brightness(${clamp(1 + s * 0.14, 0.2, 3).toFixed(3)})`)
-        parts.push(`contrast(${clamp(1 - s * 0.08, 0.2, 3).toFixed(3)})`)
-        break
-      }
-      case 'whites': {
-        const w = Number(effectParam(e, 'amount', 0))
-        parts.push(`contrast(${clamp(1 + w * 0.12, 0.2, 3).toFixed(3)})`)
-        parts.push(`brightness(${clamp(1 + w * 0.08, 0.2, 3).toFixed(3)})`)
-        break
-      }
-      case 'blacks': {
-        const b = Number(effectParam(e, 'amount', 0))
-        parts.push(`contrast(${clamp(1 - b * 0.12, 0.2, 3).toFixed(3)})`)
-        parts.push(`brightness(${clamp(1 + b * 0.06, 0.2, 3).toFixed(3)})`)
-        break
-      }
-      case 'clarity':
-      case 'texture': {
-        const c = Number(effectParam(e, 'amount', 0.3))
-        parts.push(`contrast(${clamp(1 + c * 0.28, 0.2, 3).toFixed(3)})`)
-        break
-      }
       case 'dehaze': {
         const d = Number(effectParam(e, 'amount', 0.3))
         parts.push(`contrast(${clamp(1 + d * 0.42, 0.2, 3).toFixed(3)})`)
@@ -2764,6 +2730,132 @@ function chromaKey(ctx: CanvasRenderingContext2D, w: number, h: number, chroma: 
   ctx.putImageData(img, 0, 0)
 }
 
+const LUMA_R = 0.2126
+const LUMA_G = 0.7152
+const LUMA_B = 0.0722
+
+function luminanceAt(data: Uint8ClampedArray, i: number): number {
+  return data[i] * LUMA_R + data[i + 1] * LUMA_G + data[i + 2] * LUMA_B
+}
+
+/** Tek kanal için bilineer örnekleme — kromatik kaymada titremeden kaçınır. */
+function sampleChannel(
+  src: Uint8ClampedArray,
+  w: number,
+  h: number,
+  x: number,
+  y: number,
+  c: number,
+): number {
+  if (x < 0) x = 0
+  else if (x > w - 1) x = w - 1
+  if (y < 0) y = 0
+  else if (y > h - 1) y = h - 1
+  const x0 = x | 0
+  const y0 = y | 0
+  const x1 = x0 + 1 < w ? x0 + 1 : x0
+  const y1 = y0 + 1 < h ? y0 + 1 : y0
+  const fx = x - x0
+  const fy = y - y0
+  const i00 = (y0 * w + x0) * 4 + c
+  const i10 = (y0 * w + x1) * 4 + c
+  const i01 = (y1 * w + x0) * 4 + c
+  const i11 = (y1 * w + x1) * 4 + c
+  const top = src[i00] + (src[i10] - src[i00]) * fx
+  const bot = src[i01] + (src[i11] - src[i01]) * fx
+  return top + (bot - top) * fy
+}
+
+/** Ayrılabilir kutu bulanıklık (luma düzlemi) — büyük yarıçapta bile O(1)/piksel. */
+function boxBlurLuma(src: Uint8ClampedArray, w: number, h: number, radius: number): Float32Array {
+  const r = Math.max(1, Math.round(radius))
+  const tmp = new Float32Array(w * h)
+  const out = new Float32Array(w * h)
+  const win = r * 2 + 1
+  for (let y = 0; y < h; y++) {
+    const row = y * w
+    let sum = 0
+    for (let x = -r; x <= r; x++) {
+      const cx = x < 0 ? 0 : x > w - 1 ? w - 1 : x
+      sum += luminanceAt(src, (row + cx) * 4)
+    }
+    for (let x = 0; x < w; x++) {
+      tmp[row + x] = sum / win
+      const outX = x - r < 0 ? 0 : x - r
+      const inX = x + r + 1 > w - 1 ? w - 1 : x + r + 1
+      sum += luminanceAt(src, (row + inX) * 4) - luminanceAt(src, (row + outX) * 4)
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    let sum = 0
+    for (let y = -r; y <= r; y++) {
+      const cy = y < 0 ? 0 : y > h - 1 ? h - 1 : y
+      sum += tmp[cy * w + x]
+    }
+    for (let y = 0; y < h; y++) {
+      out[y * w + x] = sum / win
+      const outY = y - r < 0 ? 0 : y - r
+      const inY = y + r + 1 > h - 1 ? h - 1 : y + r + 1
+      sum += tmp[inY * w + x] - tmp[outY * w + x]
+    }
+  }
+  return out
+}
+
+/**
+ * Luma tabanlı unsharp mask. Renk kanallarına eşit miktar eklediği için
+ * kenarlarda renk saçaklanması (fringing) oluşturmaz. `midtone` açıkken
+ * etki yalnızca orta tonlarda çalışır (clarity/texture için halosuz).
+ */
+function applyUnsharp(
+  data: Uint8ClampedArray,
+  w: number,
+  h: number,
+  amount: number,
+  radius: number,
+  threshold: number,
+  midtone: boolean,
+): void {
+  if (Math.abs(amount) < 0.001 || w < 3 || h < 3) return
+  const blur = boxBlurLuma(data, w, h, radius)
+  const total = w * h
+  for (let p = 0, i = 0; p < total; p++, i += 4) {
+    const l = luminanceAt(data, i)
+    let detail = l - blur[p]
+    if (Math.abs(detail) < threshold) continue
+    if (midtone) {
+      const mid = 1 - Math.abs(l / 255 - 0.5) * 2
+      detail *= 0.35 + 0.65 * mid
+    }
+    const add = detail * amount
+    data[i] += add
+    data[i + 1] += add
+    data[i + 2] += add
+  }
+}
+
+function hslToRgb(hue: number, sat: number, light: number): [number, number, number] {
+  const h = (((hue % 360) + 360) % 360) / 360
+  const s = clamp(sat, 0, 1)
+  const l = clamp(light, 0, 1)
+  if (s < 0.0001) {
+    const v = l * 255
+    return [v, v, v]
+  }
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s
+  const p = 2 * l - q
+  const channel = (t: number) => {
+    let tt = t
+    if (tt < 0) tt += 1
+    if (tt > 1) tt -= 1
+    if (tt < 1 / 6) return p + (q - p) * 6 * tt
+    if (tt < 1 / 2) return q
+    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6
+    return p
+  }
+  return [channel(h + 1 / 3) * 255, channel(h) * 255, channel(h - 1 / 3) * 255]
+}
+
 function pixelEffects(ctx: CanvasRenderingContext2D, w: number, h: number, effects: ClipEffect[]): void {
   const active = effects.filter((e) => e.enabled)
   if (!active.length) return
@@ -2774,7 +2866,6 @@ function pixelEffects(ctx: CanvasRenderingContext2D, w: number, h: number, effec
     return
   }
   const data = img.data
-  const src = new Uint8ClampedArray(data)
 
   for (const e of active) {
     switch (e.type) {
@@ -2806,41 +2897,85 @@ function pixelEffects(ctx: CanvasRenderingContext2D, w: number, h: number, effec
       case 'invert': {
         const amount = clamp(Number(effectParam(e, 'amount', 1)), 0, 1)
         for (let i = 0; i < data.length; i += 4) {
-          data[i] = data[i] + (255 - data[i] * 2) * amount
-          data[i + 1] = data[i + 1] + (255 - data[i + 1] * 2) * amount
-          data[i + 2] = data[i + 2] + (255 - data[i + 2] * 2) * amount
+          data[i] = data[i] * (1 - amount) + (255 - data[i]) * amount
+          data[i + 1] = data[i + 1] * (1 - amount) + (255 - data[i + 1]) * amount
+          data[i + 2] = data[i + 2] * (1 - amount) + (255 - data[i + 2]) * amount
         }
         break
       }
       case 'sharpen': {
-        const amount = clamp(Number(effectParam(e, 'amount', 0.5)), 0, 1) * 0.9
-        for (let y = 1; y < h - 1; y++) {
-          for (let x = 1; x < w - 1; x++) {
-            const i = (y * w + x) * 4
-            for (let c = 0; c < 3; c++) {
-              const center = src[i + c]
-              const up = src[i - w * 4 + c]
-              const down = src[i + w * 4 + c]
-              const left = src[i - 4 + c]
-              const right = src[i + 4 + c]
-              const sharp = center * (1 + 4 * amount) - amount * (up + down + left + right)
-              data[i + c] = sharp
-            }
-          }
-        }
+        const amount = clamp(Number(effectParam(e, 'amount', 0.5)), 0, 1)
+        applyUnsharp(data, w, h, amount * 1.8, 1, 2, false)
+        break
+      }
+      case 'unsharpMask': {
+        const amount = clamp(Number(effectParam(e, 'amount', 0.8)), 0, 2)
+        const radius = clamp(Math.round(Number(effectParam(e, 'radius', 1))), 1, 5)
+        const threshold = clamp(Number(effectParam(e, 'threshold', 2)), 0, 255)
+        applyUnsharp(data, w, h, amount * 1.2, radius, threshold, false)
+        break
+      }
+      case 'clarity': {
+        const amount = clamp(Number(effectParam(e, 'amount', 0.3)), -1, 1)
+        const radius = Math.max(4, Math.round(Math.min(w, h) * 0.018))
+        applyUnsharp(data, w, h, amount * 1.15, radius, 1.5, true)
+        break
+      }
+      case 'texture': {
+        const amount = clamp(Number(effectParam(e, 'amount', 0.2)), -1, 1)
+        applyUnsharp(data, w, h, amount * 1.25, 2, 1.2, true)
         break
       }
       case 'chromatic': {
         const amount = clamp(Number(effectParam(e, 'amount', 0.35)), 0, 1)
-        const offset = Math.round(Number(effectParam(e, 'offset', 5)) * amount)
-        if (offset < 1) break
+        const base = Number(effectParam(e, 'offset', 5))
+        const angle = (Number(effectParam(e, 'angle', 0)) * Math.PI) / 180
+        const offset = base * amount
+        if (offset < 0.01) break
+        const snap = new Uint8ClampedArray(data)
+        const cx = (w - 1) / 2
+        const cy = (h - 1) / 2
+        const maxR = Math.hypot(cx, cy) || 1
+        const dirX = Math.cos(angle) * offset * 0.45
+        const dirY = Math.sin(angle) * offset * 0.45
         for (let y = 0; y < h; y++) {
+          const dy = y - cy
           for (let x = 0; x < w; x++) {
+            const dx = x - cx
+            const r2 = (dx * dx + dy * dy) / (maxR * maxR)
+            const radial = offset * (0.2 + 0.8 * r2)
+            const ox = (dx / maxR) * radial + dirX
+            const oy = (dy / maxR) * radial + dirY
             const i = (y * w + x) * 4
-            const rx = Math.min(w - 1, Math.max(0, x - offset))
-            const bx = Math.min(w - 1, Math.max(0, x + offset))
-            data[i] = src[(y * w + rx) * 4]
-            data[i + 2] = src[(y * w + bx) * 4 + 2]
+            data[i] = sampleChannel(snap, w, h, x - ox, y - oy, 0)
+            data[i + 2] = sampleChannel(snap, w, h, x + ox, y + oy, 2)
+          }
+        }
+        break
+      }
+      case 'chromaticAberration': {
+        const amount = clamp(Number(effectParam(e, 'amount', 0.25)), 0, 1)
+        const radial = Number(effectParam(e, 'radial', 1)) > 0.5
+        const offset = amount * 14
+        if (offset < 0.01) break
+        const snap = new Uint8ClampedArray(data)
+        const cx = (w - 1) / 2
+        const cy = (h - 1) / 2
+        const maxR = Math.hypot(cx, cy) || 1
+        for (let y = 0; y < h; y++) {
+          const dy = y - cy
+          for (let x = 0; x < w; x++) {
+            const dx = x - cx
+            const i = (y * w + x) * 4
+            if (radial) {
+              const r2 = (dx * dx + dy * dy) / (maxR * maxR)
+              const k = (offset * r2) / maxR
+              data[i] = sampleChannel(snap, w, h, x - dx * k, y - dy * k, 0)
+              data[i + 2] = sampleChannel(snap, w, h, x + dx * k, y + dy * k, 2)
+            } else {
+              data[i] = sampleChannel(snap, w, h, x - offset, y, 0)
+              data[i + 2] = sampleChannel(snap, w, h, x + offset, y, 2)
+            }
           }
         }
         break
@@ -2849,6 +2984,7 @@ function pixelEffects(ctx: CanvasRenderingContext2D, w: number, h: number, effec
         const amount = clamp(Number(effectParam(e, 'amount', 0.5)), 0, 1)
         const threshold = clamp(Number(effectParam(e, 'threshold', 0.3)), 0, 1) * 255
         const [pr, pg, pb] = hexToRgb(String(effectParam(e, 'color', '#ff00ff')))
+        const src = new Uint8ClampedArray(data)
         const luma = (p: number) => src[p] * 0.299 + src[p + 1] * 0.587 + src[p + 2] * 0.114
         const reach = 255 - threshold || 1
         for (let y = 1; y < h - 1; y++) {
@@ -2879,6 +3015,7 @@ function pixelEffects(ctx: CanvasRenderingContext2D, w: number, h: number, effec
         const offset = Math.round(Number(effectParam(e, 'offset', 8)) * amount)
         const bands = Math.max(1, Math.round(Number(effectParam(e, 'bands', 12))))
         if (offset < 1) break
+        const snap = new Uint8ClampedArray(data)
         const rnd = seeded(Math.floor(performance.now() / 90) + 1)
         const bandH = Math.max(1, Math.floor(h / bands))
         for (let b = 0; b < bands; b++) {
@@ -2891,10 +3028,332 @@ function pixelEffects(ctx: CanvasRenderingContext2D, w: number, h: number, effec
               const i = (y * w + x) * 4
               const rx = Math.min(w - 1, Math.max(0, x + shift))
               const bx = Math.min(w - 1, Math.max(0, x - shift))
-              data[i] = src[(y * w + rx) * 4]
-              data[i + 2] = src[(y * w + bx) * 4 + 2]
+              data[i] = snap[(y * w + rx) * 4]
+              data[i + 2] = snap[(y * w + bx) * 4 + 2]
             }
           }
+        }
+        break
+      }
+      case 'posterizeColor': {
+        const levelsR = Math.max(2, Math.round(Number(effectParam(e, 'levelsR', 5))))
+        const levelsG = Math.max(2, Math.round(Number(effectParam(e, 'levelsG', 5))))
+        const levelsB = Math.max(2, Math.round(Number(effectParam(e, 'levelsB', 5))))
+        const steps = [255 / (levelsR - 1), 255 / (levelsG - 1), 255 / (levelsB - 1)]
+        for (let i = 0; i < data.length; i += 4) {
+          data[i] = Math.round(data[i] / steps[0]) * steps[0]
+          data[i + 1] = Math.round(data[i + 1] / steps[1]) * steps[1]
+          data[i + 2] = Math.round(data[i + 2] / steps[2]) * steps[2]
+        }
+        break
+      }
+      case 'duotoneCustom':
+      case 'tritone': {
+        const tri = e.type === 'tritone'
+        const amount = clamp(Number(effectParam(e, 'amount', 0.8)), 0, 1)
+        const [sr, sg, sb] = hexToRgb(String(effectParam(e, tri ? 'color1' : 'shadow', '#0f172a')))
+        const [mr, mg, mb] = hexToRgb(String(effectParam(e, tri ? 'color2' : 'mid', '#fbbf24')))
+        const [hr, hg, hb] = hexToRgb(String(effectParam(e, tri ? 'color3' : 'highlight', '#ffffff')))
+        for (let i = 0; i < data.length; i += 4) {
+          const l = luminanceAt(data, i) / 255
+          let nr: number
+          let ng: number
+          let nb: number
+          if (l < 0.5) {
+            const t = l * 2
+            nr = sr + (mr - sr) * t
+            ng = sg + (mg - sg) * t
+            nb = sb + (mb - sb) * t
+          } else {
+            const t = (l - 0.5) * 2
+            nr = mr + (hr - mr) * t
+            ng = mg + (hg - mg) * t
+            nb = mb + (hb - mb) * t
+          }
+          data[i] += (nr - data[i]) * amount
+          data[i + 1] += (ng - data[i + 1]) * amount
+          data[i + 2] += (nb - data[i + 2]) * amount
+        }
+        break
+      }
+      case 'threshold': {
+        const level = clamp(Number(effectParam(e, 'level', 128)), 0, 255)
+        const smooth = clamp(Number(effectParam(e, 'smooth', 0)), 0, 1)
+        const width = Math.max(0.5, smooth * 127.5)
+        const lo = level - width
+        const hi = level + width
+        for (let i = 0; i < data.length; i += 4) {
+          const l = luminanceAt(data, i)
+          let t = clamp((l - lo) / (hi - lo || 1), 0, 1)
+          t = t * t * (3 - 2 * t)
+          const v = t * 255
+          data[i] = v
+          data[i + 1] = v
+          data[i + 2] = v
+        }
+        break
+      }
+      case 'solarize': {
+        const amount = clamp(Number(effectParam(e, 'amount', 0.5)), 0, 1)
+        const threshold = clamp(Number(effectParam(e, 'threshold', 0.5)), 0, 1) * 255
+        for (let i = 0; i < data.length; i += 4) {
+          for (let c = 0; c < 3; c++) {
+            const v = data[i + c]
+            if (v > threshold) data[i + c] = v + (255 - 2 * v) * amount
+          }
+        }
+        break
+      }
+      case 'invertLuma': {
+        const amount = clamp(Number(effectParam(e, 'amount', 1)), 0, 1)
+        for (let i = 0; i < data.length; i += 4) {
+          const l = luminanceAt(data, i)
+          const add = (255 - 2 * l) * amount
+          data[i] += add
+          data[i + 1] += add
+          data[i + 2] += add
+        }
+        break
+      }
+      case 'levels': {
+        const inBlack = clamp(Number(effectParam(e, 'inBlack', 0)), 0, 255)
+        const inWhite = clamp(Number(effectParam(e, 'inWhite', 255)), 0, 255)
+        const gamma = clamp(Number(effectParam(e, 'inGamma', 1)), 0.05, 10)
+        const outBlack = clamp(Number(effectParam(e, 'outBlack', 0)), 0, 255)
+        const outWhite = clamp(Number(effectParam(e, 'outWhite', 255)), 0, 255)
+        const span = Math.max(1, inWhite - inBlack)
+        const lut = new Uint8ClampedArray(256)
+        for (let x = 0; x < 256; x++) {
+          let v = clamp((x - inBlack) / span, 0, 1)
+          v = Math.pow(v, 1 / gamma)
+          lut[x] = outBlack + v * (outWhite - outBlack)
+        }
+        for (let i = 0; i < data.length; i += 4) {
+          data[i] = lut[data[i]]
+          data[i + 1] = lut[data[i + 1]]
+          data[i + 2] = lut[data[i + 2]]
+        }
+        break
+      }
+      case 'highlights': {
+        const amount = clamp(Number(effectParam(e, 'amount', 0)), -1, 1)
+        if (Math.abs(amount) < 0.001) break
+        for (let i = 0; i < data.length; i += 4) {
+          const l = luminanceAt(data, i) / 255
+          const wgt = clamp((l - 0.45) / 0.55, 0, 1)
+          const factor = 1 + amount * 0.55 * wgt * wgt
+          data[i] *= factor
+          data[i + 1] *= factor
+          data[i + 2] *= factor
+        }
+        break
+      }
+      case 'shadows': {
+        const amount = clamp(Number(effectParam(e, 'amount', 0)), -1, 1)
+        if (Math.abs(amount) < 0.001) break
+        for (let i = 0; i < data.length; i += 4) {
+          const l = luminanceAt(data, i) / 255
+          const wgt = clamp((0.55 - l) / 0.55, 0, 1)
+          const factor = 1 + amount * 0.7 * wgt * wgt
+          data[i] *= factor
+          data[i + 1] *= factor
+          data[i + 2] *= factor
+        }
+        break
+      }
+      case 'whites': {
+        const amount = clamp(Number(effectParam(e, 'amount', 0)), -1, 1)
+        if (Math.abs(amount) < 0.001) break
+        for (let i = 0; i < data.length; i += 4) {
+          const l = luminanceAt(data, i) / 255
+          const wgt = clamp((l - 0.7) / 0.3, 0, 1)
+          const shift = amount * 34 * wgt
+          data[i] += shift
+          data[i + 1] += shift
+          data[i + 2] += shift
+        }
+        break
+      }
+      case 'blacks': {
+        const amount = clamp(Number(effectParam(e, 'amount', 0)), -1, 1)
+        if (Math.abs(amount) < 0.001) break
+        for (let i = 0; i < data.length; i += 4) {
+          const l = luminanceAt(data, i) / 255
+          const wgt = clamp((0.3 - l) / 0.3, 0, 1)
+          const shift = amount * 30 * wgt
+          data[i] += shift
+          data[i + 1] += shift
+          data[i + 2] += shift
+        }
+        break
+      }
+      case 'colorBalance': {
+        const shR = Number(effectParam(e, 'shadowsR', 0))
+        const shG = Number(effectParam(e, 'shadowsG', 0))
+        const shB = Number(effectParam(e, 'shadowsB', 0))
+        const miR = Number(effectParam(e, 'midtonesR', 0))
+        const miG = Number(effectParam(e, 'midtonesG', 0))
+        const miB = Number(effectParam(e, 'midtonesB', 0))
+        const hiR = Number(effectParam(e, 'highlightsR', 0))
+        const hiG = Number(effectParam(e, 'highlightsG', 0))
+        const hiB = Number(effectParam(e, 'highlightsB', 0))
+        if (
+          !shR && !shG && !shB && !miR && !miG && !miB && !hiR && !hiG && !hiB
+        ) {
+          break
+        }
+        for (let i = 0; i < data.length; i += 4) {
+          const l = luminanceAt(data, i) / 255
+          const wS = clamp(1 - l * 2, 0, 1)
+          const wH = clamp(l * 2 - 1, 0, 1)
+          const wM = 1 - wS - wH
+          data[i] += (shR * wS + miR * wM + hiR * wH) * 64
+          data[i + 1] += (shG * wS + miG * wM + hiG * wH) * 64
+          data[i + 2] += (shB * wS + miB * wM + hiB * wH) * 64
+        }
+        break
+      }
+      case 'colorGrade': {
+        const lr = Number(effectParam(e, 'liftR', 0))
+        const lg = Number(effectParam(e, 'liftG', 0))
+        const lb = Number(effectParam(e, 'liftB', 0))
+        const gr = clamp(Number(effectParam(e, 'gammaR', 1)), 0.2, 5)
+        const gg = clamp(Number(effectParam(e, 'gammaG', 1)), 0.2, 5)
+        const gb = clamp(Number(effectParam(e, 'gammaB', 1)), 0.2, 5)
+        const nr = Number(effectParam(e, 'gainR', 1))
+        const ng = Number(effectParam(e, 'gainG', 1))
+        const nb = Number(effectParam(e, 'gainB', 1))
+        const lifts = [lr, lg, lb]
+        const gammas = [gr, gg, gb]
+        const gains = [nr, ng, nb]
+        for (let i = 0; i < data.length; i += 4) {
+          for (let c = 0; c < 3; c++) {
+            let n = data[i + c] / 255
+            n = n * gains[c] + lifts[c] * (1 - n)
+            n = clamp(n, 0, 1)
+            data[i + c] = Math.pow(n, 1 / gammas[c]) * 255
+          }
+        }
+        break
+      }
+      case 'channelMixer': {
+        const rr = Number(effectParam(e, 'redR', 1))
+        const rg = Number(effectParam(e, 'redG', 0))
+        const rb = Number(effectParam(e, 'redB', 0))
+        const gr = Number(effectParam(e, 'greenR', 0))
+        const gg = Number(effectParam(e, 'greenG', 1))
+        const gb = Number(effectParam(e, 'greenB', 0))
+        const br = Number(effectParam(e, 'blueR', 0))
+        const bg = Number(effectParam(e, 'blueG', 0))
+        const bb = Number(effectParam(e, 'blueB', 1))
+        for (let i = 0; i < data.length; i += 4) {
+          const r = data[i]
+          const g = data[i + 1]
+          const b = data[i + 2]
+          data[i] = r * rr + g * rg + b * rb
+          data[i + 1] = r * gr + g * gg + b * gb
+          data[i + 2] = r * br + g * bg + b * bb
+        }
+        break
+      }
+      case 'whiteBalance': {
+        const temp = clamp(Number(effectParam(e, 'temperature', 0)), -100, 100) / 100
+        const tint = clamp(Number(effectParam(e, 'tint', 0)), -100, 100) / 100
+        if (Math.abs(temp) < 0.001 && Math.abs(tint) < 0.001) break
+        const rGain = 1 + temp * 0.22 + tint * 0.05
+        const gGain = 1 - tint * 0.12
+        const bGain = 1 - temp * 0.22 + tint * 0.08
+        for (let i = 0; i < data.length; i += 4) {
+          data[i] *= rGain
+          data[i + 1] *= gGain
+          data[i + 2] *= bGain
+        }
+        break
+      }
+      case 'vibrance': {
+        const amount = clamp(Number(effectParam(e, 'amount', 0.3)), -1, 1)
+        if (Math.abs(amount) < 0.001) break
+        for (let i = 0; i < data.length; i += 4) {
+          const r = data[i]
+          const g = data[i + 1]
+          const b = data[i + 2]
+          const max = Math.max(r, g, b)
+          const min = Math.min(r, g, b)
+          const sat = (max - min) / 255
+          const boost = amount * (1 - sat) * 1.4
+          const l = luminanceAt(data, i)
+          data[i] = l + (r - l) * (1 + boost)
+          data[i + 1] = l + (g - l) * (1 + boost)
+          data[i + 2] = l + (b - l) * (1 + boost)
+        }
+        break
+      }
+      case 'saturation': {
+        const amount = clamp(Number(effectParam(e, 'amount', 1)), 0, 2)
+        if (Math.abs(amount - 1) < 0.001) break
+        for (let i = 0; i < data.length; i += 4) {
+          const l = luminanceAt(data, i)
+          data[i] = l + (data[i] - l) * amount
+          data[i + 1] = l + (data[i + 1] - l) * amount
+          data[i + 2] = l + (data[i + 2] - l) * amount
+        }
+        break
+      }
+      case 'hueShift': {
+        const degrees = Number(effectParam(e, 'degrees', 0))
+        if (Math.abs(degrees) < 0.01) break
+        const rad = (degrees * Math.PI) / 180
+        const cos = Math.cos(rad)
+        const sin = Math.sin(rad)
+        const m00 = 0.213 + cos * 0.787 - sin * 0.213
+        const m01 = 0.715 - cos * 0.715 - sin * 0.715
+        const m02 = 0.072 - cos * 0.072 + sin * 0.928
+        const m10 = 0.213 - cos * 0.213 + sin * 0.143
+        const m11 = 0.715 + cos * 0.285 + sin * 0.14
+        const m12 = 0.072 - cos * 0.072 - sin * 0.283
+        const m20 = 0.213 - cos * 0.213 - sin * 0.787
+        const m21 = 0.715 - cos * 0.715 + sin * 0.715
+        const m22 = 0.072 + cos * 0.928 + sin * 0.072
+        for (let i = 0; i < data.length; i += 4) {
+          const r = data[i]
+          const g = data[i + 1]
+          const b = data[i + 2]
+          data[i] = r * m00 + g * m01 + b * m02
+          data[i + 1] = r * m10 + g * m11 + b * m12
+          data[i + 2] = r * m20 + g * m21 + b * m22
+        }
+        break
+      }
+      case 'colorize': {
+        const hue = Number(effectParam(e, 'hue', 210))
+        const sat = clamp(Number(effectParam(e, 'saturation', 0.5)), 0, 1)
+        const light = clamp(Number(effectParam(e, 'lightness', 0)), -1, 1)
+        const [tr, tg, tb] = hslToRgb(hue, sat, 0.5)
+        for (let i = 0; i < data.length; i += 4) {
+          const l = clamp(luminanceAt(data, i) / 255 + light * 0.35, 0, 1)
+          data[i] = tr * l
+          data[i + 1] = tg * l
+          data[i + 2] = tb * l
+        }
+        break
+      }
+      case 'replaceColor': {
+        const [fr, fg, fb] = hexToRgb(String(effectParam(e, 'from', '#ff0000')))
+        const [tr, tg, tb] = hexToRgb(String(effectParam(e, 'to', '#00ff00')))
+        const tolerance = clamp(Number(effectParam(e, 'tolerance', 0.2)), 0, 1)
+        const softness = Math.max(0.005, clamp(Number(effectParam(e, 'softness', 0.1)), 0, 1))
+        const inner = tolerance * 441.673
+        const outer = (tolerance + softness) * 441.673
+        for (let i = 0; i < data.length; i += 4) {
+          const d = Math.sqrt(
+            (data[i] - fr) ** 2 + (data[i + 1] - fg) ** 2 + (data[i + 2] - fb) ** 2,
+          )
+          if (d >= outer) continue
+          let t = d <= inner ? 1 : 1 - (d - inner) / (outer - inner)
+          t = t * t * (3 - 2 * t)
+          data[i] += (tr - data[i]) * t
+          data[i + 1] += (tg - data[i + 1]) * t
+          data[i + 2] += (tb - data[i + 2]) * t
         }
         break
       }
