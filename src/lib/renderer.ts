@@ -2263,17 +2263,18 @@ function effectFilterCss(effects: ClipEffect[]): string {
       case 'neon':
         parts.push(`saturate(${(1 + Number(effectParam(e, 'amount', 0.5)) * 0.7).toFixed(3)})`)
         break
-      case 'exposure':
-      case 'exposureCompensation': {
+      case 'exposure': {
         const ev = Number(effectParam(e, 'amount', 0))
+        parts.push(`brightness(${clamp(Math.pow(2, ev), 0.1, 4).toFixed(3)})`)
+        break
+      }
+      case 'exposureCompensation': {
+        const ev = Number(effectParam(e, 'ev', 0))
         parts.push(`brightness(${clamp(Math.pow(2, ev), 0.1, 4).toFixed(3)})`)
         break
       }
       case 'contrast':
         parts.push(`contrast(${clamp(Number(effectParam(e, 'amount', 1)), 0, 4).toFixed(3)})`)
-        break
-      case 'saturation':
-        parts.push(`saturate(${clamp(Number(effectParam(e, 'amount', 1)), 0, 4).toFixed(3)})`)
         break
       case 'dehaze': {
         const d = Number(effectParam(e, 'amount', 0.3))
@@ -2281,67 +2282,11 @@ function effectFilterCss(effects: ClipEffect[]): string {
         parts.push(`saturate(${clamp(1 + d * 0.28, 0, 3).toFixed(3)})`)
         break
       }
-      case 'hueShift':
-        parts.push(`hue-rotate(${Number(effectParam(e, 'degrees', 0)).toFixed(2)}deg)`)
-        break
-      case 'colorize': {
-        const hue = Number(effectParam(e, 'hue', 210))
-        const sat = Number(effectParam(e, 'saturation', 0.5))
-        const light = Number(effectParam(e, 'lightness', 0))
-        parts.push('grayscale(1)')
-        parts.push(`sepia(${clamp(sat + 0.15, 0, 1).toFixed(3)})`)
-        parts.push(`hue-rotate(${(hue - 40).toFixed(1)}deg)`)
-        parts.push(`saturate(${clamp(1 + sat * 2.2, 0, 4).toFixed(3)})`)
-        parts.push(`brightness(${clamp(1 + light * 0.3, 0.2, 3).toFixed(3)})`)
-        break
-      }
-      case 'whiteBalance': {
-        const temp = Number(effectParam(e, 'temperature', 0))
-        const tint = Number(effectParam(e, 'tint', 0))
-        if (Math.abs(temp) > 0.01 || Math.abs(tint) > 0.01) {
-          parts.push(`hue-rotate(${(temp * 0.16 + tint * 0.12).toFixed(2)}deg)`)
-          parts.push(`saturate(${clamp(1 + Math.abs(tint) / 500, 0, 2).toFixed(3)})`)
-        }
-        break
-      }
       case 'selectiveColor': {
         const hue = Number(effectParam(e, 'hue', 0))
         const sat = Number(effectParam(e, 'saturation', 0))
         if (Math.abs(hue) > 0.01) parts.push(`hue-rotate(${hue.toFixed(1)}deg)`)
         if (Math.abs(sat) > 0.01) parts.push(`saturate(${clamp(1 + sat, 0, 3).toFixed(3)})`)
-        break
-      }
-      case 'levels': {
-        const inBlack = Number(effectParam(e, 'inBlack', 0)) / 255
-        const inWhite = Number(effectParam(e, 'inWhite', 255)) / 255
-        const gamma = Number(effectParam(e, 'inGamma', 1))
-        const span = Math.max(0.02, inWhite - inBlack)
-        parts.push(`contrast(${clamp(1 / span, 0.3, 3).toFixed(3)})`)
-        parts.push(`brightness(${clamp(Math.pow(1 - inBlack, 0.6) / Math.pow(gamma, 0.35), 0.2, 3).toFixed(3)})`)
-        break
-      }
-      case 'colorBalance': {
-        const r = Number(effectParam(e, 'midtonesR', 0))
-        const g = Number(effectParam(e, 'midtonesG', 0))
-        const b = Number(effectParam(e, 'midtonesB', 0))
-        const shift = (b - r) * 40 + (g - r) * 14
-        if (Math.abs(shift) > 0.01) parts.push(`hue-rotate(${shift.toFixed(2)}deg)`)
-        break
-      }
-      case 'colorGrade': {
-        const gr = Number(effectParam(e, 'gammaR', 1))
-        const gg = Number(effectParam(e, 'gammaG', 1))
-        const gb = Number(effectParam(e, 'gammaB', 1))
-        const shift = (gb - gr) * 40 + (gg - gr) * 14
-        if (Math.abs(shift) > 0.01) parts.push(`hue-rotate(${shift.toFixed(2)}deg)`)
-        break
-      }
-      case 'channelMixer': {
-        const rr = Number(effectParam(e, 'redR', 1))
-        const gg = Number(effectParam(e, 'greenG', 1))
-        const bb = Number(effectParam(e, 'blueB', 1))
-        const avg = (rr + gg + bb) / 3
-        parts.push(`saturate(${clamp(avg, 0, 3).toFixed(3)})`)
         break
       }
       case 'sketch':
@@ -2466,16 +2411,20 @@ let noiseTile: HTMLCanvasElement | null = null
 function getNoiseTile(): HTMLCanvasElement {
   if (noiseTile) return noiseTile
   const c = document.createElement('canvas')
-  c.width = 180
-  c.height = 180
+  c.width = 256
+  c.height = 256
   const ctx = c.getContext('2d')!
   const img = ctx.createImageData(c.width, c.height)
-  for (let i = 0; i < img.data.length; i += 4) {
-    const v = Math.random() * 255
-    img.data[i] = v
-    img.data[i + 1] = v
-    img.data[i + 2] = v
-    img.data[i + 3] = 255
+  const d = img.data
+  for (let i = 0; i < d.length; i += 4) {
+    // Gauss'a yakın dağılım (4 düzgün dağılımın toplamı): düz random'dan
+    // daha yumuşak, gerçek film grenine yakın bir doku verir.
+    const n = (Math.random() + Math.random() + Math.random() + Math.random() - 2) / 4
+    const v = 128 + n * 255
+    d[i] = v
+    d[i + 1] = v
+    d[i + 2] = v
+    d[i + 3] = 255
   }
   ctx.putImageData(img, 0, 0)
   noiseTile = c
@@ -2486,17 +2435,32 @@ function paintGrain(ctx: CanvasRenderingContext2D, w: number, h: number, amount:
   const tile = getNoiseTile()
   ctx.save()
   ctx.globalCompositeOperation = 'overlay'
-  ctx.globalAlpha = clamp(amount * 0.55, 0, 1)
+  ctx.globalAlpha = clamp(amount * 0.48, 0, 1)
   const pattern = ctx.createPattern(tile, 'repeat')
   if (pattern) {
     const scale = Math.max(1, size)
     if (typeof DOMMatrix !== 'undefined') {
-      pattern.setTransform(new DOMMatrix().scale(scale, scale).translate(seed % 37, seed % 23))
+      pattern.setTransform(new DOMMatrix().scale(scale, scale).translate(seed % 97, seed % 61))
     }
     ctx.fillStyle = pattern
     ctx.fillRect(0, 0, w, h)
   }
   ctx.restore()
+  // Dither: 8-bit çıkışta banding'i kıran çok ince, düşük alfalı ikinci katman.
+  if (amount > 0.08) {
+    ctx.save()
+    ctx.globalCompositeOperation = 'soft-light'
+    ctx.globalAlpha = clamp(amount * 0.14, 0, 0.24)
+    const fine = ctx.createPattern(tile, 'repeat')
+    if (fine) {
+      if (typeof DOMMatrix !== 'undefined') {
+        fine.setTransform(new DOMMatrix().scale(1, 1).translate(seed % 13, seed % 29))
+      }
+      ctx.fillStyle = fine
+      ctx.fillRect(0, 0, w, h)
+    }
+    ctx.restore()
+  }
 }
 
 function paintLightLeak(ctx: CanvasRenderingContext2D, w: number, h: number, amount: number, hue: number): void {
@@ -2519,19 +2483,139 @@ function paintScanlines(ctx: CanvasRenderingContext2D, w: number, h: number, amo
   ctx.restore()
 }
 
-function paintGlow(ctx: CanvasRenderingContext2D, w: number, h: number, amount: number, radius: number, color: string): void {
-  ctx.save()
-  ctx.globalCompositeOperation = 'screen'
-  ctx.globalAlpha = clamp(amount, 0, 1)
-  ctx.filter = `blur(${Math.max(1, radius).toFixed(1)}px)`
-  ctx.drawImage(ctx.canvas, 0, 0, w, h)
-  ctx.filter = 'none'
-  if (color && color !== '#ffffff') {
-    ctx.globalCompositeOperation = 'screen'
-    ctx.globalAlpha = clamp(amount * 0.35, 0, 1)
-    ctx.fillStyle = color
-    ctx.fillRect(0, 0, w, h)
+let glowSourceCanvas: HTMLCanvasElement | null = null
+let glowWideCanvas: HTMLCanvasElement | null = null
+let glowCoreCanvas: HTMLCanvasElement | null = null
+
+function resetGlowCanvas(canvas: HTMLCanvasElement, w: number, h: number): CanvasRenderingContext2D {
+  if (canvas.width !== w) canvas.width = w
+  if (canvas.height !== h) canvas.height = h
+  const c = canvas.getContext('2d')!
+  c.setTransform(1, 0, 0, 1, 0, 0)
+  c.globalAlpha = 1
+  c.globalCompositeOperation = 'source-over'
+  c.filter = 'none'
+  c.imageSmoothingEnabled = true
+  c.imageSmoothingQuality = 'high'
+  c.clearRect(0, 0, w, h)
+  return c
+}
+
+/**
+ * Eşikli, çok ölçekli bloom. Yalnızca parlak alanlar (luma > threshold)
+ * ışır; böylece görüntü süt beyazı bir perdeyle yıkanmaz. İki ölçek
+ * (geniş hale + sıkı çekirdek) sinematik bir düşüş verir.
+ */
+function paintGlow(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  amount: number,
+  radius: number,
+  color: string,
+  threshold = 0.5,
+): void {
+  const t = clamp(amount, 0, 1)
+  if (t < 0.002 || w < 2 || h < 2) return
+  const halfW = Math.max(1, Math.round(w / 2))
+  const halfH = Math.max(1, Math.round(h / 2))
+  if (!glowSourceCanvas) glowSourceCanvas = document.createElement('canvas')
+  if (!glowWideCanvas) glowWideCanvas = document.createElement('canvas')
+  if (!glowCoreCanvas) glowCoreCanvas = document.createElement('canvas')
+
+  const sctx = resetGlowCanvas(glowSourceCanvas, halfW, halfH)
+  try {
+    sctx.drawImage(ctx.canvas, 0, 0, w, h, 0, 0, halfW, halfH)
+  } catch {
+    return
   }
+
+  // Parlaklık eşiği: yalnızca ışıması gereken pikselleri bırak.
+  try {
+    const img = sctx.getImageData(0, 0, halfW, halfH)
+    const d = img.data
+    const th = clamp(threshold, 0, 0.97) * 255
+    const span = Math.max(1, 255 - th)
+    for (let i = 0; i < d.length; i += 4) {
+      const l = d[i] * LUMA_R + d[i + 1] * LUMA_G + d[i + 2] * LUMA_B
+      if (l <= th) {
+        d[i] = 0
+        d[i + 1] = 0
+        d[i + 2] = 0
+        continue
+      }
+      const weight = Math.min(1, (l - th) / span)
+      const k = weight * weight
+      d[i] *= k
+      d[i + 1] *= k
+      d[i + 2] *= k
+    }
+    sctx.putImageData(img, 0, 0)
+  } catch {
+    // Canvas tainted ise eşiksiz devam et.
+  }
+
+  const drawPass = (canvas: HTMLCanvasElement, blurPx: number, alpha: number) => {
+    const bctx = resetGlowCanvas(canvas, halfW, halfH)
+    bctx.filter = `blur(${Math.max(0.6, blurPx).toFixed(2)}px)`
+    bctx.drawImage(glowSourceCanvas!, 0, 0)
+    bctx.filter = 'none'
+    if (color && color !== '#ffffff') {
+      bctx.globalCompositeOperation = 'source-atop'
+      bctx.globalAlpha = 0.62
+      bctx.fillStyle = color
+      bctx.fillRect(0, 0, halfW, halfH)
+      bctx.globalCompositeOperation = 'source-over'
+      bctx.globalAlpha = 1
+    }
+    ctx.save()
+    ctx.globalCompositeOperation = 'screen'
+    ctx.globalAlpha = clamp(alpha, 0, 1)
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(canvas, 0, 0, w, h)
+    ctx.restore()
+  }
+
+  drawPass(glowWideCanvas, radius / 2, t * 0.85)
+  if (radius > 7) drawPass(glowCoreCanvas, (radius / 2) * 0.32, t * 0.5)
+}
+
+function paintVignette(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  amount: number,
+  size: number,
+  color = '#000000',
+  roundness = 0.5,
+): void {
+  const a = clamp(amount, 0, 1)
+  if (a < 0.002 || w < 2 || h < 2) return
+  const [cr, cg, cb] = hexToRgb(color)
+  const rounded = clamp(roundness, 0, 1)
+  const yScale = 1 + (h / w - 1) * rounded
+  const halfH = h / 2 / Math.max(0.001, yScale)
+  const outer = Math.hypot(w / 2, halfH)
+  const inner = clamp(size, 0.05, 1)
+  const start = outer * (0.28 + inner * 0.42)
+  const stops: Array<[number, number]> = [
+    [0, 0],
+    [0.2, 0.03],
+    [0.4, 0.1],
+    [0.6, 0.22],
+    [0.8, 0.48],
+    [1, 0.88],
+  ]
+  ctx.save()
+  ctx.translate(w / 2, h / 2)
+  ctx.scale(1, yScale)
+  const g = ctx.createRadialGradient(0, 0, start, 0, 0, outer)
+  for (const [pos, alpha] of stops) {
+    g.addColorStop(pos, `rgba(${cr},${cg},${cb},${(a * alpha).toFixed(3)})`)
+  }
+  ctx.fillStyle = g
+  ctx.fillRect(-w / 2, -halfH, w, halfH * 2)
   ctx.restore()
 }
 
@@ -3662,7 +3746,6 @@ export class Renderer {
       const amount = clamp(Number(effectParam(e, 'amount', 0.5)), 0, 1)
       switch (e.type) {
         case 'glow':
-        case 'halation':
           paintGlow(
             ctx,
             w,
@@ -3670,29 +3753,81 @@ export class Renderer {
             amount * 0.9,
             Number(effectParam(e, 'radius', 14)),
             String(effectParam(e, 'color', '#ffffff')),
+            0.55,
           )
           break
+        case 'halation': {
+          const spread = clamp(Number(effectParam(e, 'spread', 1.5)), 0.5, 5)
+          paintGlow(
+            ctx,
+            w,
+            h,
+            amount,
+            10 + spread * 9,
+            '#ffb066',
+            clamp(Number(effectParam(e, 'threshold', 0.7)), 0, 1),
+          )
+          break
+        }
         case 'bloom':
+          paintGlow(
+            ctx,
+            w,
+            h,
+            amount,
+            Number(effectParam(e, 'radius', 22)),
+            '#ffffff',
+            clamp(Number(effectParam(e, 'threshold', 0.45)), 0, 1),
+          )
+          break
         case 'bloomSoft':
+          paintGlow(
+            ctx,
+            w,
+            h,
+            amount * 0.8,
+            Number(effectParam(e, 'radius', 35)),
+            '#fff4ea',
+            clamp(Number(effectParam(e, 'threshold', 0.6)), 0, 1),
+          )
+          break
         case 'bloomIntense':
-          paintGlow(ctx, w, h, amount * 0.65, Number(effectParam(e, 'radius', 22)), '#ffffff')
+          paintGlow(
+            ctx,
+            w,
+            h,
+            amount,
+            Number(effectParam(e, 'radius', 50)),
+            '#ffffff',
+            clamp(Number(effectParam(e, 'threshold', 0.3)), 0, 1),
+          )
           break
         case 'neon':
         case 'neonOutline':
-          paintGlow(ctx, w, h, amount * 0.7, 20, String(effectParam(e, 'color', '#22d3ee')))
+          paintGlow(ctx, w, h, amount * 0.75, 20, String(effectParam(e, 'color', '#22d3ee')), 0.42)
           break
-        case 'vignette':
+        case 'vignette': {
+          paintVignette(
+            ctx,
+            w,
+            h,
+            amount,
+            Number(effectParam(e, 'size', 0.55)),
+            '#000000',
+            Number(effectParam(e, 'roundness', 0.5)),
+          )
+          break
+        }
         case 'vignetteColor': {
-          const size = clamp(Number(effectParam(e, 'size', 0.55)), 0.1, 1)
-          ctx.save()
-          ctx.globalCompositeOperation = 'source-over'
-          const r = Math.hypot(w, h) / 2
-          const g = ctx.createRadialGradient(w / 2, h / 2, r * size * 0.55, w / 2, h / 2, r)
-          g.addColorStop(0, 'rgba(0,0,0,0)')
-          g.addColorStop(1, `rgba(0,0,0,${(0.72 * amount).toFixed(3)})`)
-          ctx.fillStyle = g
-          ctx.fillRect(0, 0, w, h)
-          ctx.restore()
+          paintVignette(
+            ctx,
+            w,
+            h,
+            amount,
+            Number(effectParam(e, 'size', 0.55)),
+            String(effectParam(e, 'color', '#1a0a0a')),
+            0.5,
+          )
           break
         }
         case 'lightLeak':

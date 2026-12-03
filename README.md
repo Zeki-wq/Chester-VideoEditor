@@ -7,7 +7,7 @@ CapCut benzeri, Windows için masaüstü video editörü. Tarayıcıda değil, g
 Hazır kurulum dosyası:
 
 ```
-release\Chester Setup 2.5.0.exe
+release\Chester Setup 2.6.0.exe
 ```
 
 Çalıştırıp kurulumu tamamlayın. Masaüstünde **Chester** kısayolu oluşur.

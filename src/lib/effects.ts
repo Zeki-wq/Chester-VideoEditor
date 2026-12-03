@@ -1279,9 +1279,14 @@ export function overlayStyle(
       return {
         fill: (ctx, w, h) => {
           const r = Math.hypot(w, h) / 2
-          const g = ctx.createRadialGradient(0, 0, r * 0.42, 0, 0, r)
+          const g = ctx.createRadialGradient(0, 0, r * 0.38, 0, 0, r)
+          // Kosinüs benzeri yumuşak düşüş: sert halka yerine doğal karartma.
           g.addColorStop(0, 'rgba(0,0,0,0)')
-          g.addColorStop(1, `rgba(0,0,0,${(0.62 * t).toFixed(3)})`)
+          g.addColorStop(0.2, `rgba(0,0,0,${(0.03 * t).toFixed(3)})`)
+          g.addColorStop(0.4, `rgba(0,0,0,${(0.1 * t).toFixed(3)})`)
+          g.addColorStop(0.6, `rgba(0,0,0,${(0.24 * t).toFixed(3)})`)
+          g.addColorStop(0.8, `rgba(0,0,0,${(0.46 * t).toFixed(3)})`)
+          g.addColorStop(1, `rgba(0,0,0,${(0.68 * t).toFixed(3)})`)
           return g
         },
         composite: 'source-over',
