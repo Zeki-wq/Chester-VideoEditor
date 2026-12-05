@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('kurgu', {
   chooseSavePath: (name) => ipcRenderer.invoke('dialog:save-video', name),
   chooseExportPath: (name, kind) => ipcRenderer.invoke('dialog:save-export', name, kind),
   relinkFolder: () => ipcRenderer.invoke('media:relink-folder'),
+  createProxy: (sourcePath) => ipcRenderer.invoke('media:create-proxy', sourcePath),
   writeFileBuffer: (p, data) => ipcRenderer.invoke('file:write-buffer', p, data),
   ffmpegAvailable: () => ipcRenderer.invoke('export:ffmpeg-available'),
   ffmpegStart: (opts) => ipcRenderer.invoke('export:ffmpeg-start', opts),
@@ -31,6 +32,29 @@ contextBridge.exposeInMainWorld('kurgu', {
   writeAbort: (p) => ipcRenderer.invoke('file:abort', p),
   saveProject: (json) => ipcRenderer.invoke('project:save', json),
   openProject: () => ipcRenderer.invoke('project:open'),
+  readProject: (p) => ipcRenderer.invoke('project:read', p),
+  fileStat: (p) => ipcRenderer.invoke('file:stat', p),
   showInFolder: (p) => ipcRenderer.invoke('shell:show', p),
   version: () => ipcRenderer.invoke('app:version'),
+  updateState: () => ipcRenderer.invoke('update:state'),
+  updateCheck: () => ipcRenderer.invoke('update:check'),
+  updateDownload: () => ipcRenderer.invoke('update:download'),
+  updateInstall: () => ipcRenderer.invoke('update:install'),
+  onUpdateStatus: (cb) => {
+    const handler = (_e, st) => cb(st)
+    ipcRenderer.on('update:status', handler)
+    return () => ipcRenderer.removeListener('update:status', handler)
+  },
+  aiInfo: () => ipcRenderer.invoke('ai:info'),
+  aiEnable: () => ipcRenderer.invoke('ai:enable'),
+  aiDisable: () => ipcRenderer.invoke('ai:disable'),
+  aiProviderConfig: () => ipcRenderer.invoke('ai:provider-config'),
+  aiProviderSave: (config) => ipcRenderer.invoke('ai:provider-save', config),
+  aiProviderChat: (input) => ipcRenderer.invoke('ai:provider-chat', input),
+  onAiInvoke: (cb) => {
+    const handler = (_e, req) => cb(req)
+    ipcRenderer.on('ai:invoke', handler)
+    return () => ipcRenderer.removeListener('ai:invoke', handler)
+  },
+  sendAiResult: (payload) => ipcRenderer.send('ai:result', payload),
 })

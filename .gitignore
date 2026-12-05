@@ -1,4 +1,4 @@
-﻿node_modules/
+node_modules/
 release/
 dist/
 build/*
@@ -22,3 +22,6 @@ Kurgu-Pro-Desktop/
 Kurgu-Pro-Desktop.zip
 unslop/
 Yeni klasör/
+
+.memory/
+chester-mcp-agent/

@@ -12,6 +12,7 @@ export interface Bridge {
   chooseSavePath(name: string): Promise<string | null>
   chooseExportPath(name: string, kind: ExportTarget): Promise<string | null>
   relinkFolder(): Promise<Array<{ name: string; path: string; size?: number }>>
+  createProxy?: (sourcePath: string) => Promise<{ path: string; url: string }>
   writeFileBuffer(p: string, data: Uint8Array): Promise<boolean>
   ffmpegAvailable(): Promise<boolean>
   ffmpegStart(opts: FfmpegStartOptions): Promise<string>
@@ -24,8 +25,29 @@ export interface Bridge {
   writeAbort(p: string): Promise<boolean>
   saveProject(json: string): Promise<string | null>
   openProject(): Promise<{ path: string; data: string } | null>
+  readProject?(p: string): Promise<{ path: string; data: string; size: number; mtimeMs: number } | null>
+  fileStat?(p: string): Promise<{ exists: boolean; size: number; mtimeMs: number }>
   showInFolder(p: string): Promise<void>
   version(): Promise<string>
+  updateState?: () => Promise<import('./update').UpdateState>
+  updateCheck?: () => Promise<{ ok: boolean; reason?: string; state?: import('./update').UpdateState }>
+  updateDownload?: () => Promise<{ ok: boolean; reason?: string; state?: import('./update').UpdateState }>
+  updateInstall?: () => Promise<boolean>
+  onUpdateStatus?: (cb: (state: import('./update').UpdateState) => void) => () => void
+  aiInfo?: () => Promise<{ enabled: boolean; port: number; url: string; bridgePath: string; mcpScriptPath: string }>
+  aiEnable?: () => Promise<{ enabled: boolean; port: number; url: string; bridgePath: string; mcpScriptPath: string }>
+  aiDisable?: () => Promise<{ enabled: boolean; port: number; url: string; bridgePath: string; mcpScriptPath: string }>
+  aiProviderConfig?: () => Promise<{ provider: 'openai' | 'anthropic' | 'local'; model: string; baseUrl: string; hasApiKey: boolean }>
+  aiProviderSave?: (config: {
+    provider: 'openai' | 'anthropic' | 'local'
+    model: string
+    baseUrl: string
+    apiKey?: string
+    clearApiKey?: boolean
+  }) => Promise<{ provider: 'openai' | 'anthropic' | 'local'; model: string; baseUrl: string; hasApiKey: boolean }>
+  aiProviderChat?: (input: { messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> }) => Promise<{ text: string; provider: string; model: string }>
+  onAiInvoke?: (cb: (req: { id: string; method: string; params: Record<string, unknown> }) => void) => () => void
+  sendAiResult?: (payload: { id: string; ok: boolean; result?: unknown; error?: string }) => void
 }
 
 export const bridge: Bridge | undefined = (window as unknown as { kurgu?: Bridge }).kurgu
@@ -240,6 +262,12 @@ export async function importFromDialog(): Promise<Asset[]> {
     }
   }
   return out
+}
+
+export async function createProxyForAsset(asset: Asset): Promise<{ path: string; url: string } | null> {
+  if (!bridge?.createProxy) return null
+  if (asset.kind !== 'video' || !asset.path) return null
+  return bridge.createProxy(asset.path)
 }
 
 export async function importFromFiles(files: File[]): Promise<Asset[]> {

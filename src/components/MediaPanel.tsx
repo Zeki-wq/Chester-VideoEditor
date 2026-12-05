@@ -1,39 +1,47 @@
-﻿import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
+  ChevronDown,
+  ChevronUp,
   Circle,
   Download,
+  Droplets,
   FileJson,
   Film,
   Image as ImageIcon,
   Layers,
   Loader2,
+  MonitorPlay,
   Music,
   Palette,
   Plus,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Star,
+  Sun,
   Trash2,
   Type,
   Upload,
   Wand2,
+  Waves,
   Wind,
   X,
   ZoomIn,
   Volume2,
 } from 'lucide-react'
 import { useEditor } from '../store'
-import { importFromDialog, importFromFiles, bridge, buildAsset } from '../lib/media'
+import { importFromDialog, importFromFiles, bridge, buildAsset, createProxyForAsset } from '../lib/media'
 import { allFilters, EFFECTS, EFFECT_CATEGORIES, EFFECT_MAP, type EffectCategory } from '../lib/effects'
 import { useLibrary } from '../lib/library'
 import { fontOptions } from '../lib/fonts'
 import { TEXT_PRESETS } from '../lib/textPresets'
+import { GRAPHIC_TEMPLATES } from '../lib/graphicTemplates'
 import { formatDurationShort } from '../lib/time'
 import type { TextAnimation, TransitionKind } from '../types'
-import { Button, Slider } from './ui'
+import { Button, Slider, Toggle } from './ui'
 
-import { TRANSITIONS, TRANSITION_CATEGORIES } from '../lib/transitions'
+import { TRANSITIONS, TRANSITION_CATEGORIES, type TransitionDef } from '../lib/transitions'
 import { SPUNKRAM_ASSETS, spunkramGroups, spunkramUrl } from '../lib/spunkram'
 import { SFXPalettePanel } from './media/SFXPalettePanel'
 import { CaptionPanel } from './media/CaptionPanel'
@@ -180,7 +188,29 @@ const TEXT_ANIMATIONS: Array<{ id: TextAnimation; label: string; category: strin
 function AssetRow({ id }: { id: string }) {
   const asset = useEditor((s) => s.assets.find((a) => a.id === id))
   const addAssetToTimeline = useEditor((s) => s.addAssetToTimeline)
+  const isProxyBusy = useEditor((s) => !!s.proxyBusy[id])
   if (!asset) return null
+  const canProxy = asset.kind === 'video' && !!bridge?.createProxy && !!asset.path
+
+  const onCreateProxy = async (e: React.MouseEvent) => {
+    e.stopPropagation()
+    if (isProxyBusy || asset.proxyUrl) return
+    const st = useEditor.getState()
+    st.setProxyBusy(asset.id, true)
+    try {
+      const res = await createProxyForAsset(asset)
+      if (res) {
+        useEditor.getState().setAssetProxy(asset.id, res.url, res.path)
+      } else {
+        useEditor.getState().notify('Proxy oluşturulamadı')
+      }
+    } catch {
+      useEditor.getState().notify('Proxy oluşturma başarısız')
+    } finally {
+      useEditor.getState().setProxyBusy(asset.id, false)
+    }
+  }
+
   return (
     <div
       className="asset-row"
@@ -190,7 +220,11 @@ function AssetRow({ id }: { id: string }) {
         e.dataTransfer.effectAllowed = 'copy'
       }}
       onClick={() => addAssetToTimeline(asset.id)}
-      title="Zaman çizelgesine ekle (sürükleyebilirsin)"
+      onDoubleClick={(e) => {
+        e.stopPropagation()
+        useEditor.getState().openInSource(asset.id)
+      }}
+      title="Tıkla: Zaman çizelgesine ekle · Çift tıkla: Kaynak Monitörü"
     >
       <div className="asset-thumb">
         {asset.thumbnail ? (
@@ -211,6 +245,32 @@ function AssetRow({ id }: { id: string }) {
           {asset.width ? ` · ${asset.width}×${asset.height}` : ''}
         </span>
       </div>
+      {asset.kind === 'video' && asset.proxyUrl ? (
+        <span className="proxy-badge" title="Hızlı 540p proxy önizleme aktif">
+          PROXY
+        </span>
+      ) : canProxy ? (
+        <button
+          type="button"
+          className="proxy-btn"
+          disabled={isProxyBusy}
+          onClick={onCreateProxy}
+          title="540p hızlı önizleme proxy oluştur"
+        >
+          {isProxyBusy ? <Loader2 size={11} className="spin" /> : 'Proxy'}
+        </button>
+      ) : null}
+      <button
+        type="button"
+        className="asset-source"
+        onClick={(e) => {
+          e.stopPropagation()
+          useEditor.getState().openInSource(asset.id)
+        }}
+        title="Kaynak Monitöründe ön izle ve kırp (Shift+2)"
+      >
+        <MonitorPlay size={13} />
+      </button>
       <button
         type="button"
         className="asset-remove"
@@ -237,6 +297,27 @@ function AssetRow({ id }: { id: string }) {
   )
 }
 
+const FAV_EFFECTS_KEY = 'chester.favEffects.v1'
+
+function loadFavEffects(): string[] {
+  try {
+    const raw = localStorage.getItem(FAV_EFFECTS_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function saveFavEffects(list: string[]): void {
+  try {
+    localStorage.setItem(FAV_EFFECTS_KEY, JSON.stringify(list))
+  } catch {
+    // ignore storage quota/privacy errors
+  }
+}
+
 export function MediaPanel() {
   const tab = useEditor((s) => s.leftTab)
   const setTab = useEditor((s) => s.setLeftTab)
@@ -244,22 +325,45 @@ export function MediaPanel() {
   const busy = useEditor((s) => s.importBusy)
   const selected = useEditor((s) => s.selected)
   const project = useEditor((s) => s.project)
+  const customPresets = useEditor((s) => s.customPresets)
+  const setHoverPreview = useEditor((s) => s.setHoverPreview)
   const customFilters = useLibrary((s) => s.customFilters)
   const fonts = useLibrary((s) => s.fonts)
   const luts = useLibrary((s) => s.luts)
   const [dragOver, setDragOver] = useState(false)
   const [assetQuery, setAssetQuery] = useState('')
-  const [fxMode, setFxMode] = useState<'filters' | 'effects'>('filters')
+  const [fxMode, setFxMode] = useState<'filters' | 'effects' | 'presets'>('filters')
   const [fxQuery, setFxQuery] = useState('')
-  const [fxCategory, setFxCategory] = useState<EffectCategory | 'all'>('all')
+  const [fxCategory, setFxCategory] = useState<EffectCategory | 'all' | 'fav'>('all')
+  const [favEffects, setFavEffects] = useState<string[]>(() => loadFavEffects())
+  const [presetName, setPresetName] = useState('')
   const [transitionSide, setTransitionSide] = useState<'in' | 'out' | 'both'>('both')
   const [transitionDuration, setTransitionDuration] = useState(0.6)
   const [transitionCategory, setTransitionCategory] = useState('all')
+  const [transitionSfx, setTransitionSfx] = useState(false)
   const [spunkramBusy, setSpunkramBusy] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
   const fontInputRef = useRef<HTMLInputElement>(null)
   const packInputRef = useRef<HTMLInputElement>(null)
   const lutInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    setHoverPreview(null)
+  }, [tab, fxMode, setHoverPreview])
+
+  useEffect(() => {
+    return () => {
+      useEditor.getState().setHoverPreview(null)
+    }
+  }, [])
+
+  const toggleFavEffect = (effectType: string) => {
+    setFavEffects((prev) => {
+      const next = prev.includes(effectType) ? prev.filter((t) => t !== effectType) : [...prev, effectType]
+      saveFavEffects(next)
+      return next
+    })
+  }
 
   const selectedClip =
     selected.length === 1 ? project.clips.find((c) => c.id === selected[0]) : undefined
@@ -274,11 +378,21 @@ export function MediaPanel() {
   const visibleEffects = useMemo(() => {
     const q = fxQuery.trim().toLowerCase()
     return EFFECTS.filter((e) => {
-      if (fxCategory !== 'all' && e.category !== fxCategory) return false
+      if (fxCategory === 'fav') {
+        if (!favEffects.includes(e.type)) return false
+      } else if (fxCategory !== 'all' && e.category !== fxCategory) {
+        return false
+      }
       if (!q) return true
       return e.name.toLowerCase().includes(q) || e.description.toLowerCase().includes(q) || e.type.includes(q)
     })
-  }, [fxQuery, fxCategory])
+  }, [fxQuery, fxCategory, favEffects])
+
+  const visiblePresets = useMemo(() => {
+    const q = fxQuery.trim().toLowerCase()
+    if (!q) return customPresets
+    return customPresets.filter((p) => p.name.toLowerCase().includes(q))
+  }, [customPresets, fxQuery])
 
   const visibleTransitions = useMemo(() => {
     if (transitionCategory === 'all') return TRANSITIONS
@@ -361,12 +475,79 @@ export function MediaPanel() {
     setTimeout(() => URL.revokeObjectURL(url), 2000)
   }
 
-  const applyTransition = (kind: TransitionKind) => {
+  const placeTransitionSfx = async (def: TransitionDef, side: 'in' | 'out' | 'both') => {
+    if (!def.sfxFile) return
+    const state = useEditor.getState()
+    const targetClip = state.project.clips.find((c) => c.id === state.selected[0])
+    if (!targetClip) return
+
+    const sfxStart =
+      side === 'out'
+        ? Math.max(0, targetClip.start + targetClip.duration - 0.3)
+        : Math.max(0, targetClip.start)
+
+    const audioTracks = state.project.tracks.filter((t) => t.type === 'audio' && !t.locked)
+    const fallbackAudioTrack = state.project.tracks.find((t) => t.type === 'audio')
+    const freeTrack = audioTracks.find(
+      (t) =>
+        !state.project.clips.some(
+          (c) => c.trackId === t.id && c.start < sfxStart + 0.8 && c.start + c.duration > sfxStart,
+        ),
+    )
+    const audioTrack = freeTrack ?? audioTracks[0] ?? fallbackAudioTrack
+    if (!audioTrack) return
+
+    const url = spunkramUrl(def.sfxFile)
+    const prevSelected = [...state.selected]
+
+    try {
+      const existing = state.assets.find((a) => a.url === url)
+      if (existing) {
+        state.addAssetToTimeline(existing.id, audioTrack.id, sfxStart)
+        const after = useEditor.getState()
+        const added = after.project.clips.at(-1)
+        if (added && added.assetId === existing.id) {
+          after.updateClip(added.id, { volume: 0.8 }, false)
+        }
+        after.setSelection(prevSelected)
+        return
+      }
+
+      const spkMeta = SPUNKRAM_ASSETS.find((a) => a.file === def.sfxFile)
+      const asset = await buildAsset({ name: spkMeta?.name ?? `${def.label} SFX`, url })
+      const cur = useEditor.getState()
+      const already = cur.assets.find((a) => a.url === url)
+      if (already) {
+        cur.addAssetToTimeline(already.id, audioTrack.id, sfxStart)
+        const after = useEditor.getState()
+        const added = after.project.clips.at(-1)
+        if (added && added.assetId === already.id) {
+          after.updateClip(added.id, { volume: 0.8 }, false)
+        }
+        after.setSelection(prevSelected)
+      } else {
+        cur.addAsset(asset)
+        const after = useEditor.getState()
+        const added = after.project.clips.at(-1)
+        if (added && added.assetId === asset.id) {
+          after.updateClip(added.id, { trackId: audioTrack.id, start: sfxStart, volume: 0.8 }, false)
+        }
+        after.setSelection(prevSelected)
+      }
+    } catch {
+      useEditor.getState().notify('Geçiş sesi yüklenemedi')
+    }
+  }
+
+  const applyTransition = (def: TransitionDef) => {
     if (!selected.length) {
       useEditor.getState().notify('Önce bir klip seç')
       return
     }
-    useEditor.getState().applyTransition(transitionSide, kind, transitionDuration)
+    useEditor.getState().applyTransition(transitionSide, def.kind, transitionDuration)
+    if (transitionSfx && def.sfxFile) {
+      void placeTransitionSfx(def, transitionSide)
+    }
   }
 
   const selectedTransition =
@@ -377,7 +558,7 @@ export function MediaPanel() {
         : selectedClip?.transitionIn
 
   return (
-    <aside className="left-panel">
+    <aside className="left-panel" data-panel="media">
       <div className="panel-tabs icon-tabs">
         <button type="button" className={tab === 'media' ? 'active' : ''} onClick={() => setTab('media')} title="Medya">
           <Film size={15} />
@@ -505,7 +686,20 @@ export function MediaPanel() {
             <button type="button" className={fxMode === 'effects' ? 'active' : ''} onClick={() => setFxMode('effects')}>
               <Sparkles size={13} /> Efektler
             </button>
+            <button type="button" className={fxMode === 'presets' ? 'active' : ''} onClick={() => setFxMode('presets')}>
+              <Star size={13} /> Presetler
+            </button>
           </div>
+
+          <button
+            type="button"
+            className="adjustment-add-btn"
+            onClick={() => useEditor.getState().addAdjustmentClip()}
+            title="Altındaki tüm video kanallarını etkileyen ayar katmanı ekle"
+          >
+            <Layers size={13} />
+            <span>+ Ayar Katmanı Ekle</span>
+          </button>
 
           <div className="panel-search">
             <Search size={13} />
@@ -541,6 +735,8 @@ export function MediaPanel() {
                     type="button"
                     className={`filter-card ${selectedClip?.filterId === f.id ? 'active' : ''}`}
                     onClick={() => useEditor.getState().setClipFilter(f.id)}
+                    onMouseEnter={() => setHoverPreview({ kind: 'filter', filterId: f.id })}
+                    onMouseLeave={() => setHoverPreview(null)}
                     title={f.name}
                   >
                     <span className="filter-swatch" style={{ background: f.swatch }} />
@@ -564,9 +760,17 @@ export function MediaPanel() {
                 </div>
               ) : null}
             </>
-          ) : (
+          ) : fxMode === 'effects' ? (
             <>
               <div className="category-chips">
+                <button
+                  type="button"
+                  className={fxCategory === 'fav' ? 'active' : ''}
+                  onClick={() => setFxCategory('fav')}
+                  title="Favori efektler"
+                >
+                  ★ Favoriler{favEffects.length ? ` (${favEffects.length})` : ''}
+                </button>
                 {EFFECT_CATEGORIES.map((c) => (
                   <button
                     key={c.id}
@@ -580,25 +784,71 @@ export function MediaPanel() {
               </div>
 
               <div className="effect-list">
-                {visibleEffects.map((e) => (
-                  <button
-                    key={e.type}
-                    type="button"
-                    className="effect-card"
-                    onClick={() => useEditor.getState().addEffect(e.type)}
-                  >
-                    <span className={`effect-icon ${e.category}`}>
-                      <Sparkles size={14} />
-                    </span>
-                    <span className="effect-info">
-                      <strong>{e.name}</strong>
-                      <em>{e.description}</em>
-                    </span>
-                    <span className="effect-add">
-                      <Plus size={14} />
-                    </span>
-                  </button>
-                ))}
+                {visibleEffects.length === 0 ? (
+                  <div className="empty-hint-inline">
+                    {fxCategory === 'fav'
+                      ? 'Henüz favori efekt yok. Yıldız simgesine tıklayarak ekleyebilirsin.'
+                      : 'Sonuç bulunamadı'}
+                  </div>
+                ) : (
+                  visibleEffects.map((e) => {
+                    const appliedCount = selectedClip?.effects.filter((fx) => fx.type === e.type).length ?? 0
+                    const isFav = favEffects.includes(e.type)
+                    const Icon =
+                      e.category === 'light'
+                        ? Sun
+                        : e.category === 'blur'
+                          ? Droplets
+                          : e.category === 'distort'
+                            ? Waves
+                            : e.category === 'art'
+                              ? Wand2
+                              : SlidersHorizontal
+                    return (
+                      <div
+                        key={e.type}
+                        role="button"
+                        tabIndex={0}
+                        className={`effect-card ${appliedCount > 0 ? 'applied' : ''}`}
+                        onClick={() => useEditor.getState().addEffect(e.type)}
+                        onKeyDown={(ev) => {
+                          if (ev.key === 'Enter' || ev.key === ' ') {
+                            ev.preventDefault()
+                            useEditor.getState().addEffect(e.type)
+                          }
+                        }}
+                        onMouseEnter={() => setHoverPreview({ kind: 'effect', effectType: e.type })}
+                        onMouseLeave={() => setHoverPreview(null)}
+                      >
+                        <span className={`effect-icon ${e.category}`}>
+                          <Icon size={14} />
+                        </span>
+                        <span className="effect-info">
+                          <strong>
+                            {e.name}
+                            {appliedCount > 0 ? <span className="fx-applied-badge">{appliedCount}</span> : null}
+                          </strong>
+                          <em>{e.description}</em>
+                        </span>
+                        <button
+                          type="button"
+                          className={`fx-fav-btn ${isFav ? 'active' : ''}`}
+                          title={isFav ? 'Favorilerden çıkar' : 'Favorilere ekle'}
+                          aria-label={isFav ? 'Favorilerden çıkar' : 'Favorilere ekle'}
+                          onClick={(ev) => {
+                            ev.stopPropagation()
+                            toggleFavEffect(e.type)
+                          }}
+                        >
+                          <Star size={12} fill={isFav ? 'currentColor' : 'none'} />
+                        </button>
+                        <span className="effect-add">
+                          <Plus size={14} />
+                        </span>
+                      </div>
+                    )
+                  })
+                )}
               </div>
 
               {selectedClip && selectedClip.effects.length ? (
@@ -607,30 +857,155 @@ export function MediaPanel() {
                     <span>Uygulanan Efektler</span>
                     <span className="count">{selectedClip.effects.length}</span>
                   </div>
-                  {selectedClip.effects.map((fx) => (
-                    <div key={fx.id} className="applied-row">
-                      <button
-                        type="button"
-                        className={`fx-dot ${fx.enabled ? 'on' : ''}`}
-                        title={fx.enabled ? 'Kapat' : 'Aç'}
-                        onClick={() =>
-                          useEditor.getState().updateEffect(selectedClip.id, fx.id, { enabled: !fx.enabled })
-                        }
-                      />
-                      <span>{EFFECT_MAP[fx.type]?.name ?? fx.type}</span>
-                      <button
-                        type="button"
-                        className="fx-remove"
-                        title="Kaldır"
-                        onClick={() => useEditor.getState().removeEffect(selectedClip.id, fx.id)}
-                      >
-                        <Trash2 size={12} />
-                      </button>
-                    </div>
-                  ))}
-                  <p className="micro-hint">Efekt ayarları sağdaki denetçide.</p>
+                  {selectedClip.effects.map((fx, idx) => {
+                    const def = EFFECT_MAP[fx.type]
+                    const primaryParam = def?.params.find((p) => !p.kind || p.kind === 'slider')
+                    return (
+                      <div key={fx.id} className="applied-card">
+                        <div className="applied-row">
+                          <button
+                            type="button"
+                            className={`fx-dot ${fx.enabled ? 'on' : ''}`}
+                            title={fx.enabled ? 'Kapat' : 'Aç'}
+                            onClick={() =>
+                              useEditor.getState().updateEffect(selectedClip.id, fx.id, { enabled: !fx.enabled })
+                            }
+                          />
+                          <span>{def?.name ?? fx.type}</span>
+                          <button
+                            type="button"
+                            className="fx-move"
+                            title="Yukarı taşı"
+                            disabled={idx === 0}
+                            onClick={() => useEditor.getState().reorderEffect(selectedClip.id, fx.id, -1)}
+                          >
+                            <ChevronUp size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            className="fx-move"
+                            title="Aşağı taşı"
+                            disabled={idx === selectedClip.effects.length - 1}
+                            onClick={() => useEditor.getState().reorderEffect(selectedClip.id, fx.id, 1)}
+                          >
+                            <ChevronDown size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            className="fx-remove"
+                            title="Kaldır"
+                            onClick={() => useEditor.getState().removeEffect(selectedClip.id, fx.id)}
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                        {fx.enabled && primaryParam ? (
+                          <div className="applied-quick-slider">
+                            <Slider
+                              label={primaryParam.label}
+                              value={Number(fx.params[primaryParam.key] ?? primaryParam.default)}
+                              min={primaryParam.min}
+                              max={primaryParam.max}
+                              step={primaryParam.step}
+                              onChange={(v) =>
+                                useEditor
+                                  .getState()
+                                  .updateEffect(selectedClip.id, fx.id, { params: { ...fx.params, [primaryParam.key]: v } })
+                              }
+                            />
+                          </div>
+                        ) : null}
+                      </div>
+                    )
+                  })}
+                  <p className="micro-hint">Tüm ince ayarlar sağdaki denetçide.</p>
                 </div>
               ) : null}
+            </>
+          ) : (
+            <>
+              <div className="panel-subhead">
+                <span>Özel Efekt Presetleri</span>
+                <span className="count">{customPresets.length}</span>
+              </div>
+
+              <div className="preset-save-row">
+                <input
+                  value={presetName}
+                  onChange={(e) => setPresetName(e.target.value)}
+                  placeholder={selectedClip ? `${selectedClip.name} preseti…` : 'Preset adı…'}
+                  spellCheck={false}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && selectedClip) {
+                      useEditor.getState().saveClipAsPreset(selectedClip.id, presetName.trim() || selectedClip.name)
+                      setPresetName('')
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={!selectedClip || selectedClip.type === 'audio'}
+                  onClick={() => {
+                    if (!selectedClip) return
+                    useEditor.getState().saveClipAsPreset(selectedClip.id, presetName.trim() || selectedClip.name)
+                    setPresetName('')
+                  }}
+                >
+                  Klibi Preset Kaydet
+                </button>
+              </div>
+
+              <div className="effect-list">
+                {visiblePresets.length === 0 ? (
+                  <div className="empty-hint-inline">
+                    {customPresets.length === 0
+                      ? 'Henüz kayıtlı preset yok. Bir klibe renk, LUT veya efekt ekleyip preset olarak kaydedebilirsin.'
+                      : 'Sonuç bulunamadı'}
+                  </div>
+                ) : (
+                  visiblePresets.map((p) => {
+                    const summaryParts: string[] = []
+                    if (p.filterId && p.filterId !== 'none') summaryParts.push(p.filterId)
+                    if (p.effects.length) summaryParts.push(`${p.effects.length} efekt`)
+                    if (p.colorGrade?.enabled) summaryParts.push('Lumetri')
+                    if (p.lutId) summaryParts.push('LUT')
+                    const summary = summaryParts.length ? summaryParts.join(' · ') : 'Renk ayarları'
+                    return (
+                      <div
+                        key={p.id}
+                        role="button"
+                        tabIndex={0}
+                        className="preset-card"
+                        onClick={() => useEditor.getState().applyCustomPreset(p)}
+                        onKeyDown={(ev) => {
+                          if (ev.key === 'Enter' || ev.key === ' ') {
+                            ev.preventDefault()
+                            useEditor.getState().applyCustomPreset(p)
+                          }
+                        }}
+                        title={`${p.name} — seçili kliplere uygula`}
+                      >
+                        <span className="preset-card-info">
+                          <strong>{p.name}</strong>
+                          <em>{summary}</em>
+                        </span>
+                        <button
+                          type="button"
+                          className="fx-remove"
+                          title="Preseti sil"
+                          aria-label="Preseti sil"
+                          onClick={(ev) => {
+                            ev.stopPropagation()
+                            useEditor.getState().deleteCustomPreset(p.id)
+                          }}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    )
+                  })
+                )}
+              </div>
             </>
           )}
 
@@ -675,6 +1050,14 @@ export function MediaPanel() {
               : 'Önce zaman çizelgesinden bir klip seç'}
           </p>
 
+          <div className="transition-sfx-bar">
+            <Toggle
+              label="Geçiş Sesi (SFX) Ekle"
+              checked={transitionSfx}
+              onChange={setTransitionSfx}
+            />
+          </div>
+
           <div className="transition-categories">
             <button
               type="button"
@@ -704,13 +1087,36 @@ export function MediaPanel() {
                 key={t.kind}
                 type="button"
                 className={`transition-card ${selectedTransition?.kind === t.kind ? 'active' : ''}`}
-                onClick={() => applyTransition(t.kind)}
-                title={`${t.hint} · ${t.category}`}
+                onClick={() => applyTransition(t)}
+                title={`${t.hint} · ${t.category}${t.sfxFile ? ' · SFX dahil' : ''}`}
               >
                 <span className={`transition-swatch ${t.kind}`}>
-                  {t.kind === 'none' ? <X size={16} /> : t.kind === 'circle' ? <Circle size={16} /> : t.kind === 'zoomIn' || t.kind === 'zoomOut' ? <ZoomIn size={16} /> : t.kind === 'blur' ? <Wind size={16} /> : <ArrowRight size={16} />}
+                  {t.kind === 'none' ? (
+                    <X size={15} />
+                  ) : t.kind === 'circle' ? (
+                    <Circle size={15} />
+                  ) : t.kind === 'zoomIn' || t.kind === 'zoomOut' ? (
+                    <ZoomIn size={15} />
+                  ) : t.category === 'Işık & Film' ? (
+                    <Sun size={15} />
+                  ) : t.category === 'Dijital' ? (
+                    <Sparkles size={15} />
+                  ) : t.kind.startsWith('whip') || t.kind.startsWith('spin') ? (
+                    <Wind size={15} />
+                  ) : (
+                    <ArrowRight size={15} />
+                  )}
                 </span>
-                <span>{t.label}</span>
+                <span className="transition-card-label">{t.label}</span>
+                {t.sfxFile ? (
+                  <span
+                    className={`transition-sfx-badge ${transitionSfx ? 'enabled' : ''}`}
+                    title="Geçiş sesi (SFX) mevcut"
+                    aria-label="SFX mevcut"
+                  >
+                    <Volume2 size={10} />
+                  </span>
+                ) : null}
               </button>
             ))}
           </div>
@@ -738,7 +1144,7 @@ export function MediaPanel() {
             {[
               { label: 'Yumuşak Aç', kind: 'fade' as TransitionKind, side: 'in' as const, dur: 0.8 },
               { label: 'Yumuşak Kapan', kind: 'fade' as TransitionKind, side: 'out' as const, dur: 0.8 },
-              { label: 'Sinematik Aç', kind: 'blur' as TransitionKind, side: 'in' as const, dur: 0.7 },
+              { label: 'Sinematik Aç', kind: 'lumaFade' as TransitionKind, side: 'in' as const, dur: 0.7 },
               { label: 'Daire Geçiş', kind: 'circle' as TransitionKind, side: 'in' as const, dur: 0.8 },
             ].map((q) => (
               <button
@@ -763,6 +1169,27 @@ export function MediaPanel() {
           <CaptionPanel />
 
           <div className="panel-subhead">
+            <span>Hazır Grafikler (Templates)</span>
+            <span className="count">{GRAPHIC_TEMPLATES.length}</span>
+          </div>
+          <div className="graphic-grid">
+            {GRAPHIC_TEMPLATES.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                className="graphic-card"
+                onClick={() => useEditor.getState().addGraphicTemplate(tpl.id)}
+                title={tpl.description}
+              >
+                <span className="graphic-swatch" style={{ background: tpl.swatch }}>
+                  {tpl.category}
+                </span>
+                <strong>{tpl.name}</strong>
+              </button>
+            ))}
+          </div>
+
+          <div className="panel-subhead" style={{ marginTop: 6 }}>
             <span>Hazır Stiller</span>
             <Star size={13} />
           </div>

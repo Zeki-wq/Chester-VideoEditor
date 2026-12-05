@@ -126,6 +126,28 @@ function expEnvelope(length: number, decay: number): Float32Array {
   return out;
 }
 
+function softClip(input: Float32Array, drive = 1.6): Float32Array {
+  const out = new Float32Array(input.length);
+  const norm = Math.tanh(drive);
+  for (let i = 0; i < input.length; i++) {
+    out[i] = Math.tanh(input[i] * drive) / norm;
+  }
+  return out;
+}
+
+function normalizePeak(input: Float32Array, target = 0.92): Float32Array {
+  let peak = 0;
+  for (let i = 0; i < input.length; i++) {
+    const a = Math.abs(input[i]);
+    if (a > peak) peak = a;
+  }
+  if (peak < 1e-6) return input;
+  const k = target / peak;
+  const out = new Float32Array(input.length);
+  for (let i = 0; i < input.length; i++) out[i] = input[i] * k;
+  return out;
+}
+
 function sweptSine(freqFn: (i: number) => number, length: number): Float32Array {
   const out = new Float32Array(length);
   let phase = 0;
@@ -288,9 +310,187 @@ export function roomTone(durationS: number, rnd: Rng): Float32Array {
   return x;
 }
 
+// ---------- Chester 3.0 Sinematik & Viral Pro Synth'ler ----------
+
+/** Sinematik Sub-Bass Drop / Boom (110Hz -> 34Hz + sıcak doygunluk) */
+export const subDrop: SynthFn = (p, rnd) => {
+  const dur = p.dur ?? 1.35;
+  const n = samples(dur);
+  const fStart = p.startFreq ?? 115;
+  const fEnd = p.endFreq ?? 34;
+  const body = sweptSine((i) => {
+    const t = i / SAMPLE_RATE;
+    return fEnd + (fStart - fEnd) * Math.exp(-t / 0.16);
+  }, n);
+  const harm = sweptSine((i) => {
+    const t = i / SAMPLE_RATE;
+    return (fEnd + (fStart - fEnd) * Math.exp(-t / 0.16)) * 2;
+  }, n);
+  const punch = multiply(band(whiteNoise(n, rnd), 80, 900), expEnvelope(n, 0.035));
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / SAMPLE_RATE;
+    const attack = Math.min(1, t / 0.008);
+    const decay = Math.exp(-t / (dur * 0.45));
+    out[i] = (body[i] * 0.85 + harm[i] * 0.22) * attack * decay + punch[i] * 0.4;
+  }
+  return normalizePeak(softClip(out, 1.8), 0.94);
+};
+
+/** Gerilim Yükselişi / Riser (Kesim öncesi yükselen harmonik + süpürmeli gürültü) */
+export const riser: SynthFn = (p, rnd) => {
+  const dur = p.dur ?? 1.6;
+  const n = samples(dur);
+  const noise = band(whiteNoise(n, rnd), 350, 7500);
+  const tone = sweptSine((i) => {
+    const u = i / Math.max(1, n - 1);
+    return 110 * Math.pow(6.5, u * u);
+  }, n);
+  const shimmerTone = sweptSine((i) => {
+    const u = i / Math.max(1, n - 1);
+    return 220 * Math.pow(6.5, u * u);
+  }, n);
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const u = i / Math.max(1, n - 1);
+    const env = Math.pow(u, 2.2) * (i > n - samples(0.02) ? (n - i) / samples(0.02) : 1);
+    out[i] = (noise[i] * 0.55 + tone[i] * 0.35 + shimmerTone[i] * 0.2) * env;
+  }
+  return normalizePeak(softClip(out, 1.4), 0.9);
+};
+
+/** Fragman Ağır Darbe / Trailer Impact (Sub gövde + metalik transient + kuyruk) */
+export const impact: SynthFn = (p, rnd) => {
+  const dur = p.dur ?? 1.4;
+  const n = samples(dur);
+  const sub = multiply(
+    sweptSine((i) => 38 + 140 * Math.exp(-(i / SAMPLE_RATE) / 0.028), n),
+    expEnvelope(n, 0.38),
+  );
+  const crack = multiply(band(whiteNoise(n, rnd), 1200, 6500), expEnvelope(n, 0.022));
+  const tail = multiply(lowpass(whiteNoise(n, rnd), 900), expEnvelope(n, 0.42));
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const atk = Math.min(1, i / samples(0.004));
+    out[i] = (sub[i] * 0.8 + crack[i] * 0.65 + tail[i] * 0.45) * atk;
+  }
+  return normalizePeak(softClip(out, 2.1), 0.95);
+};
+
+/** Hızlı Whip Swoosh (Kamera geçişi için keskin stereo hava rüzgarı) */
+export const whipWhoosh: SynthFn = (p, rnd) => {
+  const dur = p.dur ?? 0.36;
+  const n = samples(dur);
+  const air = band(whiteNoise(n, rnd), 450, 5200);
+  const core = sweptSine((i) => {
+    const u = i / Math.max(1, n - 1);
+    return 180 + Math.sin(u * Math.PI) * 320;
+  }, n);
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const u = i / Math.max(1, n - 1);
+    const bell = Math.pow(Math.sin(u * Math.PI), 1.7);
+    out[i] = (air[i] * 0.9 + core[i] * 0.25) * bell;
+  }
+  return normalizePeak(softClip(out, 1.5), 0.92);
+};
+
+/** Gerçekçi DSLR Kamera Deklanşörü (Çift mekanik ayna tıklaması) */
+export const shutter: SynthFn = (_p, rnd) => {
+  const n = samples(0.24);
+  const n1 = band(whiteNoise(n, rnd), 1600, 8200);
+  const n2 = band(whiteNoise(n, rnd), 2200, 9000);
+  const body = sweptSine((i) => 240 * Math.exp(-(i / SAMPLE_RATE) / 0.015), n);
+  const out = new Float32Array(n);
+  const secondAt = samples(0.068);
+  for (let i = 0; i < n; i++) {
+    const t1 = i / SAMPLE_RATE;
+    const e1 = Math.exp(-t1 / 0.011);
+    const t2 = (i - secondAt) / SAMPLE_RATE;
+    const e2 = i >= secondAt ? Math.exp(-t2 / 0.014) : 0;
+    out[i] = n1[i] * e1 * 0.9 + body[i] * e1 * 0.4 + n2[i] * e2 * 0.75;
+  }
+  return normalizePeak(softClip(out, 1.7), 0.92);
+};
+
+/** Dijital Glitch Kıvılcım (Hızlı frekans atlamalı siber bozulma) */
+export const glitchZap: SynthFn = (p, rnd) => {
+  const dur = p.dur ?? 0.34;
+  const n = samples(dur);
+  const raw = whiteNoise(n, rnd);
+  const out = new Float32Array(n);
+  let hold = 0;
+  let stepLen = 8;
+  let freq = 600;
+  let phase = 0;
+  const block = samples(0.025);
+  for (let i = 0; i < n; i++) {
+    if (i % block === 0) {
+      stepLen = 4 + Math.floor(rnd() * 38);
+      freq = 180 + rnd() * 2400;
+    }
+    if (i % stepLen === 0) hold = raw[i];
+    phase += (2 * Math.PI * freq) / SAMPLE_RATE;
+    const env = Math.sin((i / n) * Math.PI);
+    out[i] = (hold * 0.55 + Math.sign(Math.sin(phase)) * 0.35) * env;
+  }
+  return normalizePeak(softClip(out, 1.8), 0.9);
+};
+
+/** Kaset / Plak Durdurma (Tape Stop) */
+export const tapeStop: SynthFn = (p, rnd) => {
+  const dur = p.dur ?? 0.55;
+  const n = samples(dur);
+  const hiss = band(whiteNoise(n, rnd), 800, 4000);
+  const out = new Float32Array(n);
+  let phase = 0;
+  for (let i = 0; i < n; i++) {
+    const u = i / Math.max(1, n - 1);
+    const freq = Math.max(22, 440 * Math.pow(1 - u, 2.1));
+    phase += (2 * Math.PI * freq) / SAMPLE_RATE;
+    const fade = u > 0.85 ? (1 - u) / 0.15 : 1;
+    out[i] = (Math.sin(phase) * 0.6 + Math.sin(phase * 2) * 0.25 + hiss[i] * 0.15) * fade;
+  }
+  return normalizePeak(softClip(out, 1.4), 0.9);
+};
+
+/** Sihirli Parıltı / Bell Arpeji */
+export const magicSparkle: SynthFn = (p) => {
+  const dur = p.dur ?? 0.85;
+  const n = samples(dur);
+  const notes = [880, 1108.73, 1318.51, 1760, 2217.46];
+  const out = new Float32Array(n);
+  const step = samples(0.065);
+  for (let idx = 0; idx < notes.length; idx++) {
+    const start = idx * step;
+    const f = notes[idx];
+    for (let i = start; i < n; i++) {
+      const t = (i - start) / SAMPLE_RATE;
+      const env = Math.min(1, t / 0.004) * Math.exp(-t / 0.28);
+      out[i] += (Math.sin(2 * Math.PI * f * t) * 0.6 + Math.sin(4 * Math.PI * f * t) * 0.25) * env;
+    }
+  }
+  return normalizePeak(out, 0.88);
+};
+
 // ---------- Synth Registry ----------
 export const SYNTHS: Record<string, SynthFn> = {
-  thock, paper, whoosh, pop, click, shimmer, chime, scratch,
+  thock,
+  paper,
+  whoosh,
+  pop,
+  click,
+  shimmer,
+  chime,
+  scratch,
+  subDrop,
+  riser,
+  impact,
+  whipWhoosh,
+  shutter,
+  glitchZap,
+  tapeStop,
+  magicSparkle,
   // Room tone registry üzerinden de çağrılabilir (renderRoomTone)
   roomTone: (p, rnd) => roomTone(p.duration ?? p.dur ?? 2, rnd),
 };

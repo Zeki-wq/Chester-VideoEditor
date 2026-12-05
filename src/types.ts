@@ -1,11 +1,19 @@
-import type { ClipKeyframes } from './lib/keyframes'
+import type { ClipKeyframes, Keyframe } from './lib/keyframes'
 import type { MaskConfig } from './lib/masks'
 import type { SpeedPoint } from './lib/speedRamp'
 
 export type AssetKind = 'video' | 'audio' | 'image'
 export type TrackType = 'video' | 'audio' | 'text'
-export type ClipType = 'video' | 'image' | 'audio' | 'text'
-export type Tool = 'select' | 'razor'
+export type ClipType = 'video' | 'image' | 'audio' | 'text' | 'adjustment'
+export type Tool = 'select' | 'razor' | 'ripple' | 'slip'
+export type WorkspaceMode = 'express' | 'pro'
+
+export interface Marker {
+  id: string
+  time: number
+  label: string
+  color: string
+}
 
 /** Renk filtreleri artık yerleşik + dışarıdan yüklenen paketlerden gelebilir. */
 export type FilterId = string
@@ -483,6 +491,12 @@ export type TransitionKind =
   | 'calloutReveal'
   | 'lowerThirdSweep'
   | 'socialSweep'
+  | 'cameraBlur'
+  | 'shakeCut'
+  | 'whipZoom'
+  | 'burnFlash'
+  | 'splitCurtain'
+  | 'waveWarp'
 
 export type BlendMode =
   | 'normal'
@@ -508,6 +522,8 @@ export interface Asset {
   kind: AssetKind
   url: string
   path?: string
+  proxyUrl?: string
+  proxyPath?: string
   duration: number
   width: number
   height: number
@@ -523,6 +539,36 @@ export interface AudioEq {
   low: number
   mid: number
   high: number
+}
+
+export interface ColorWheel {
+  r: number
+  g: number
+  b: number
+  luma: number
+}
+
+export interface ColorCurves {
+  master: number[]
+  r: number[]
+  g: number[]
+  b: number[]
+}
+
+export interface ColorGrade {
+  enabled: boolean
+  lift: ColorWheel
+  gamma: ColorWheel
+  gain: ColorWheel
+  curves?: ColorCurves
+}
+
+export interface AudioFx {
+  enabled: boolean
+  eqLow: number
+  eqMid: number
+  eqHigh: number
+  compressor: number
 }
 
 export interface TextProps {
@@ -565,6 +611,10 @@ export interface ClipAdjust {
   contrast: number
   saturation: number
   exposure: number
+  highlights: number
+  shadows: number
+  whites: number
+  blacks: number
   temperature: number
   tint: number
   sharpness: number
@@ -592,6 +642,7 @@ export interface ClipEffect {
   type: string
   params: Record<string, number | string | boolean>
   enabled: boolean
+  keyframes?: Record<string, Keyframe[]>
 }
 
 export interface Clip {
@@ -640,6 +691,12 @@ export interface Clip {
   audioEq?: AudioEq
   /** Kompresör miktarı 0..1 (0 = kapalı). */
   audioComp?: number
+  /** Lumetri / ASC CDL 3-yönlü renk tekerlekleri. */
+  colorGrade?: ColorGrade
+  /** Pro 3-bant EQ ve kompresör zinciri. */
+  audioFx?: AudioFx
+  /** Gruplanmış kliplerin ortak kimliği. */
+  groupId?: string
 }
 
 export interface Track {
@@ -649,6 +706,23 @@ export interface Track {
   muted: boolean
   hidden: boolean
   locked: boolean
+  gain?: number
+  pan?: number
+  solo?: boolean
+  ducking?: boolean
+}
+
+export interface Sequence {
+  id: string
+  name: string
+  width: number
+  height: number
+  fps: number
+  tracks: Track[]
+  clips: Clip[]
+  markers?: Marker[]
+  inPoint?: number | null
+  outPoint?: number | null
 }
 
 export interface Project {
@@ -660,6 +734,11 @@ export interface Project {
   masterVolume: number
   tracks: Track[]
   clips: Clip[]
+  markers?: Marker[]
+  inPoint?: number | null
+  outPoint?: number | null
+  sequences?: Sequence[]
+  activeSequenceId?: string
 }
 
 export interface SavedProject {
@@ -703,6 +782,10 @@ export const DEFAULT_ADJUST: ClipAdjust = {
   contrast: 1,
   saturation: 1,
   exposure: 0,
+  highlights: 0,
+  shadows: 0,
+  whites: 0,
+  blacks: 0,
   temperature: 0,
   tint: 0,
   sharpness: 0,
@@ -722,6 +805,38 @@ export const DEFAULT_CHROMA: ChromaKey = {
 
 export const DEFAULT_TRANSITION: Transition = { kind: 'none', duration: 0.6 }
 
+export const DEFAULT_COLOR_WHEEL: ColorWheel = { r: 0, g: 0, b: 0, luma: 0 }
+
+export const DEFAULT_CURVE = [0, 0.25, 0.5, 0.75, 1]
+
+export const DEFAULT_COLOR_CURVES: ColorCurves = {
+  master: [...DEFAULT_CURVE],
+  r: [...DEFAULT_CURVE],
+  g: [...DEFAULT_CURVE],
+  b: [...DEFAULT_CURVE],
+}
+
+export const DEFAULT_COLOR_GRADE: ColorGrade = {
+  enabled: false,
+  lift: { r: 0, g: 0, b: 0, luma: 0 },
+  gamma: { r: 0, g: 0, b: 0, luma: 0 },
+  gain: { r: 0, g: 0, b: 0, luma: 0 },
+  curves: {
+    master: [...DEFAULT_CURVE],
+    r: [...DEFAULT_CURVE],
+    g: [...DEFAULT_CURVE],
+    b: [...DEFAULT_CURVE],
+  },
+}
+
+export const DEFAULT_AUDIO_FX: AudioFx = {
+  enabled: false,
+  eqLow: 0,
+  eqMid: 0,
+  eqHigh: 0,
+  compressor: 0,
+}
+
 export function projectDuration(project: Project): number {
   let end = 0
   for (const clip of project.clips) end = Math.max(end, clip.start + clip.duration)
@@ -729,5 +844,5 @@ export function projectDuration(project: Project): number {
 }
 
 export function isVisualClip(clip: Clip): boolean {
-  return clip.type === 'video' || clip.type === 'image' || clip.type === 'text'
+  return clip.type === 'video' || clip.type === 'image' || clip.type === 'text' || clip.type === 'adjustment'
 }

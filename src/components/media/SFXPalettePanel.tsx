@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Loader2, Music, Play, Plus, Volume2 } from 'lucide-react'
 import { useEditor } from '../../store'
 import {
@@ -14,11 +14,26 @@ import { buildAsset } from '../../lib/media'
 import { putBlob } from '../../lib/blobStore'
 import { Button } from '../ui'
 
+const PALETTE_LABELS: Record<string, string> = {
+  'sinematik-pro': 'Sinematik Pro',
+  'sosyal-medya-viral': 'Reels / Viral',
+  'navy-clay': 'Yumuşak Kil',
+  'flat-infographic': 'İnfografik',
+  'kinetic-typography': 'Kinetik Yazı',
+  whiteboard: 'Beyaz Tahta',
+  'paper-cut': 'Kağıt Kesim',
+  'halftone-collage': 'Kolaj',
+}
+
 export function SFXPalettePanel() {
   const addAsset = useEditor((s) => s.addAsset)
   const notify = useEditor((s) => s.notify)
-  const [activeId, setActiveId] = useState<string | null>(null)
+  const [activeId, setActiveId] = useState<string | null>('sinematik-pro')
   const [busy, setBusy] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (activeId) loadPalette(activeId)
+  }, [activeId])
 
   const paletteNames = getPaletteNames()
   const palette: SfxPalette | null = activeId ? KILNFRAME_PALETTES[activeId] ?? null : null
@@ -103,7 +118,7 @@ export function SFXPalettePanel() {
             onClick={() => selectPalette(name)}
             title={KILNFRAME_PALETTES[name].music ?? name}
           >
-            {name.replace(/-/g, ' ')}
+            {PALETTE_LABELS[name] ?? name.replace(/-/g, ' ')}
           </button>
         ))}
       </div>

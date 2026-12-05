@@ -1,4 +1,5 @@
-import type { Asset, Clip, ClipEffect, ChromaKey, Project, TextProps, Transition } from '../types'
+import type { Asset, Clip, ClipEffect, ChromaKey, ColorGrade, Project, TextProps, Transition } from '../types'
+import type { HoverPreview } from '../store'
 import { evaluateKeyframes } from './keyframes'
 import { applyMaskToCanvas } from './masks'
 import { applyLutToImageData, getLut } from './lutParser'
@@ -9,14 +10,19 @@ import {
   overlayStyle,
   effectParam,
   hexToRgb,
+  makeEffect,
   type OverlayKind,
 } from './effects'
 import { clamp } from './time'
+import { WebGLEngine, GPU_EFFECT_TYPES, buildCurveLutData, hasActiveCurves } from './webglEngine'
 
 export class MediaStore {
   private videos = new Map<string, HTMLVideoElement>()
+  private videoSrcs = new Map<string, string>()
   private images = new Map<string, HTMLImageElement>()
   private ready = new Map<string, Promise<void>>()
+
+  constructor(private useOriginals = false) {}
 
   ensure(asset: Asset): void {
     if (!asset.url) return
@@ -39,16 +45,48 @@ export class MediaStore {
       return
     }
     if (asset.kind === 'video') {
-      if (this.videos.has(asset.id)) return
+      const targetUrl = this.useOriginals ? asset.url : asset.proxyUrl || asset.url
+      if (!targetUrl) return
+      const existing = this.videos.get(asset.id)
+      if (existing) {
+        if (this.videoSrcs.get(asset.id) !== targetUrl) {
+          const prevTime = existing.currentTime || 0
+          const wasPlaying = !existing.paused
+          this.videoSrcs.set(asset.id, targetUrl)
+          existing.src = targetUrl
+          existing.load()
+          this.ready.set(
+            asset.id,
+            new Promise((resolve) => {
+              const done = () => {
+                existing.removeEventListener('loadeddata', done)
+                existing.removeEventListener('error', done)
+                if (prevTime > 0 && Number.isFinite(existing.duration)) {
+                  try {
+                    existing.currentTime = clamp(prevTime, 0, Math.max(0, existing.duration - 0.001))
+                  } catch {}
+                }
+                if (wasPlaying) void existing.play().catch(() => {})
+                resolve()
+              }
+              existing.addEventListener('loadeddata', done)
+              existing.addEventListener('error', done)
+              setTimeout(done, 12000)
+            }),
+          )
+        }
+        return
+      }
       const v = document.createElement('video')
       v.crossOrigin = 'anonymous'
       v.muted = true
       v.defaultMuted = true
       v.playsInline = true
       v.preload = 'auto'
-      v.src = asset.url
+      v.src = targetUrl
       v.load()
       this.videos.set(asset.id, v)
+      this.videoSrcs.set(asset.id, targetUrl)
       this.ready.set(
         asset.id,
         new Promise((resolve) => {
@@ -122,6 +160,7 @@ export class MediaStore {
       } catch {}
     }
     this.videos.clear()
+    this.videoSrcs.clear()
     this.images.clear()
     this.ready.clear()
   }
@@ -1795,7 +1834,13 @@ function easeInBack(t: number): number {
   return c3 * t * t * t - c1 * t * t
 }
 
-function transitionState(clip: Clip, local: number, w: number, h: number): TransitionState {
+function transitionState(
+  clip: Clip,
+  local: number,
+  w: number,
+  h: number,
+  opts?: { skipIn?: boolean; skipOut?: boolean },
+): TransitionState {
   const state: TransitionState = {
     alpha: 1,
     tx: 0,
@@ -1930,20 +1975,24 @@ function transitionState(clip: Clip, local: number, w: number, h: number): Trans
     galaxy: null,
     universe: null,
   }
-  applyTransitionToState(
-    state,
-    clip.transitionIn.kind,
-    transitionProgress(clip.transitionIn, local, clip.duration),
-    w,
-    h,
-  )
-  applyTransitionToState(
-    state,
-    clip.transitionOut.kind,
-    transitionOutProgress(clip.transitionOut, local, clip.duration),
-    w,
-    h,
-  )
+  if (!opts?.skipIn) {
+    applyTransitionToState(
+      state,
+      clip.transitionIn.kind,
+      transitionProgress(clip.transitionIn, local, clip.duration),
+      w,
+      h,
+    )
+  }
+  if (!opts?.skipOut) {
+    applyTransitionToState(
+      state,
+      clip.transitionOut.kind,
+      transitionOutProgress(clip.transitionOut, local, clip.duration),
+      w,
+      h,
+    )
+  }
   return state
 }
 
@@ -2232,8 +2281,9 @@ function compositeFor(blend: Clip['blendMode']): GlobalCompositeOperation {
 function adjustmentCss(clip: Clip): string {
   const a = clip.adjust
   const exposure = 1 + a.exposure * 0.55
-  const brightness = clamp(a.brightness * exposure, 0.02, 4)
-  const contrast = clamp(a.contrast, 0, 4)
+  const tonalLift = a.shadows * 0.16 + a.highlights * 0.06 + a.whites * 0.08 + a.blacks * 0.05
+  const brightness = clamp(a.brightness * exposure * (1 + tonalLift), 0.02, 4)
+  const contrast = clamp(a.contrast * (1 + (a.whites - a.blacks) * 0.12), 0, 4)
   const saturate = clamp(a.saturation, 0, 4)
   const parts = [`brightness(${brightness.toFixed(3)})`, `contrast(${contrast.toFixed(3)})`, `saturate(${saturate.toFixed(3)})`]
   return parts.join(' ')
@@ -2247,21 +2297,8 @@ function effectFilterCss(effects: ClipEffect[]): string {
       case 'blur':
         parts.push(`blur(${Number(effectParam(e, 'amount', 6)).toFixed(2)}px)`)
         break
-      case 'motionBlur':
-        parts.push(`blur(${(Number(effectParam(e, 'amount', 8)) * 0.45).toFixed(2)}px)`)
-        break
-      case 'dream':
-        parts.push(`blur(${(Number(effectParam(e, 'amount', 0.45)) * 5).toFixed(2)}px)`)
-        parts.push(`brightness(${(1 + Number(effectParam(e, 'amount', 0.45)) * 0.12).toFixed(3)})`)
-        break
-      case 'vhs':
-        parts.push(`blur(${(Number(effectParam(e, 'amount', 0.5)) * 1.2).toFixed(2)}px)`)
-        break
       case 'bw':
         parts.push(`grayscale(${Number(effectParam(e, 'amount', 1)).toFixed(3)})`)
-        break
-      case 'neon':
-        parts.push(`saturate(${(1 + Number(effectParam(e, 'amount', 0.5)) * 0.7).toFixed(3)})`)
         break
       case 'exposure': {
         const ev = Number(effectParam(e, 'amount', 0))
@@ -2289,61 +2326,10 @@ function effectFilterCss(effects: ClipEffect[]): string {
         if (Math.abs(sat) > 0.01) parts.push(`saturate(${clamp(1 + sat, 0, 3).toFixed(3)})`)
         break
       }
-      case 'sketch':
-        parts.push('grayscale(1)')
-        parts.push('contrast(1.5)')
-        parts.push('brightness(1.15)')
-        break
-      case 'charcoal':
-        parts.push('grayscale(1)')
-        parts.push('contrast(1.9)')
-        parts.push('brightness(0.9)')
-        break
-      case 'comic':
-        parts.push('saturate(1.7)')
-        parts.push('contrast(1.4)')
-        break
-      case 'manga':
-        parts.push('grayscale(1)')
-        parts.push('contrast(1.7)')
-        break
-      case 'celShade':
-        parts.push('saturate(1.35)')
-        parts.push('contrast(1.28)')
-        break
-      case 'oilPaint':
-        parts.push('blur(1px)')
-        parts.push('saturate(1.35)')
-        parts.push('contrast(1.12)')
-        break
-      case 'watercolor':
-        parts.push('blur(2px)')
-        parts.push('saturate(1.3)')
-        parts.push('brightness(1.06)')
-        break
-      case 'inkWash':
-        parts.push('grayscale(0.7)')
-        parts.push('contrast(1.3)')
-        break
-      case 'halftone':
-      case 'halftoneCMYK':
-        parts.push('grayscale(0.6)')
-        parts.push('contrast(1.45)')
-        break
-      case 'ascii':
-      case 'lowPoly':
-      case 'voronoi':
-      case 'pointillize':
-      case 'stipple':
-      case 'crystallize':
-        parts.push('blur(0.6px)')
-        parts.push('contrast(1.35)')
-        parts.push('saturate(1.2)')
-        break
       case 'softFocus': {
         const amt = Number(effectParam(e, 'amount', 0.3))
-        parts.push(`blur(${(amt * 6).toFixed(2)}px)`)
-        parts.push(`brightness(${(1 + amt * 0.08).toFixed(3)})`)
+        parts.push(`blur(${(amt * 4.5).toFixed(2)}px)`)
+        parts.push(`brightness(${(1 + amt * 0.06).toFixed(3)})`)
         break
       }
       case 'vhsChroma':
@@ -2354,12 +2340,34 @@ function effectFilterCss(effects: ClipEffect[]): string {
   return parts.join(' ')
 }
 
-function buildFilter(clip: Clip, ts: TransitionState): string {
+function resolveAnimatedEffects(effects: ClipEffect[], localTime: number): ClipEffect[] {
+  let changed = false
+  const resolved = effects.map((e) => {
+    if (!e.enabled || !e.keyframes) return e
+    const kfKeys = Object.keys(e.keyframes)
+    if (!kfKeys.length) return e
+    let nextParams: Record<string, number | string | boolean> | null = null
+    for (const key of kfKeys) {
+      const track = e.keyframes[key]
+      if (!track || !track.length) continue
+      const fallback = Number(e.params[key] ?? 0)
+      const val = evaluateKeyframes(track, localTime, Number.isFinite(fallback) ? fallback : 0)
+      if (!nextParams) nextParams = { ...e.params }
+      nextParams[key] = val
+    }
+    if (!nextParams) return e
+    changed = true
+    return { ...e, params: nextParams }
+  })
+  return changed ? resolved : effects
+}
+
+function buildFilter(clip: Clip, ts: TransitionState, effects?: ClipEffect[]): string {
   const parts: string[] = []
   const base = filterCss(clip.filterId, clip.filterAmount)
   if (base !== 'none') parts.push(base)
   parts.push(adjustmentCss(clip))
-  const fx = effectFilterCss(clip.effects)
+  const fx = effectFilterCss(effects ?? clip.effects)
   if (fx) parts.push(fx)
   if (ts.blur > 0.1) parts.push(`blur(${ts.blur.toFixed(2)}px)`)
   return parts.join(' ') || 'none'
@@ -2373,6 +2381,64 @@ function paintOverlay(ctx: CanvasRenderingContext2D, kind: OverlayKind, amount: 
   ctx.fillStyle = typeof ov.fill === 'string' ? ov.fill : ov.fill(ctx, w, h)
   ctx.fillRect(-w / 2, -h / 2, w, h)
   ctx.restore()
+}
+
+function applyColorGradeCpu(ctx: CanvasRenderingContext2D, w: number, h: number, grade: ColorGrade): void {
+  const lr = grade.lift.r + grade.lift.luma
+  const lg = grade.lift.g + grade.lift.luma
+  const lb = grade.lift.b + grade.lift.luma
+  const gr = Math.max(0.05, 1 + (grade.gain.r + grade.gain.luma) * 0.65)
+  const gg = Math.max(0.05, 1 + (grade.gain.g + grade.gain.luma) * 0.65)
+  const gb = Math.max(0.05, 1 + (grade.gain.b + grade.gain.luma) * 0.65)
+  const mr = 1 / Math.max(0.2, 1 + (grade.gamma.r + grade.gamma.luma) * 0.55)
+  const mg = 1 / Math.max(0.2, 1 + (grade.gamma.g + grade.gamma.luma) * 0.55)
+  const mb = 1 / Math.max(0.2, 1 + (grade.gamma.b + grade.gamma.luma) * 0.55)
+  const curvesActive = hasActiveCurves(grade.curves)
+  if (
+    !curvesActive &&
+    Math.abs(lr) < 0.001 &&
+    Math.abs(lg) < 0.001 &&
+    Math.abs(lb) < 0.001 &&
+    Math.abs(gr - 1) < 0.001 &&
+    Math.abs(gg - 1) < 0.001 &&
+    Math.abs(gb - 1) < 0.001 &&
+    Math.abs(mr - 1) < 0.001 &&
+    Math.abs(mg - 1) < 0.001 &&
+    Math.abs(mb - 1) < 0.001
+  ) {
+    return
+  }
+  const curveLut = curvesActive ? buildCurveLutData(grade.curves) : null
+  let img: ImageData
+  try {
+    img = ctx.getImageData(0, 0, w, h)
+  } catch {
+    return
+  }
+  const d = img.data
+  for (let i = 0; i < d.length; i += 4) {
+    let r = d[i] / 255
+    let g = d[i + 1] / 255
+    let b = d[i + 2] / 255
+    r = (r + lr * (1 - r) * 0.45) * gr
+    g = (g + lg * (1 - g) * 0.45) * gg
+    b = (b + lb * (1 - b) * 0.45) * gb
+    r = Math.pow(Math.max(0, r), mr)
+    g = Math.pow(Math.max(0, g), mg)
+    b = Math.pow(Math.max(0, b), mb)
+    let ri = clamp(Math.round(r * 255), 0, 255)
+    let gi = clamp(Math.round(g * 255), 0, 255)
+    let bi = clamp(Math.round(b * 255), 0, 255)
+    if (curveLut) {
+      ri = curveLut[curveLut[ri * 4] * 4 + 3]
+      gi = curveLut[curveLut[gi * 4 + 1] * 4 + 3]
+      bi = curveLut[curveLut[bi * 4 + 2] * 4 + 3]
+    }
+    d[i] = ri
+    d[i + 1] = gi
+    d[i + 2] = bi
+  }
+  ctx.putImageData(img, 0, 0)
 }
 
 function paintColorOverlays(ctx: CanvasRenderingContext2D, clip: Clip, w: number, h: number): void {
@@ -2940,8 +3006,45 @@ function hslToRgb(hue: number, sat: number, light: number): [number, number, num
   return [channel(h + 1 / 3) * 255, channel(h) * 255, channel(h - 1 / 3) * 255]
 }
 
-function pixelEffects(ctx: CanvasRenderingContext2D, w: number, h: number, effects: ClipEffect[]): void {
-  const active = effects.filter((e) => e.enabled)
+const PIXEL_EFFECT_TYPES = new Set([
+  'posterize',
+  'duotone',
+  'invert',
+  'sharpen',
+  'unsharpMask',
+  'clarity',
+  'texture',
+  'chromatic',
+  'chromaticAberration',
+  'focusPeaking',
+  'glitchRGB',
+  'posterizeColor',
+  'duotoneCustom',
+  'tritone',
+  'threshold',
+  'solarize',
+  'invertLuma',
+  'levels',
+  'highlights',
+  'shadows',
+  'whites',
+  'blacks',
+  'colorBalance',
+  'colorGrade',
+  'channelMixer',
+  'whiteBalance',
+  'vibrance',
+  'saturation',
+  'hueShift',
+  'colorize',
+  'replaceColor',
+  'fisheye',
+  'ripple',
+  'neon',
+])
+
+function pixelEffects(ctx: CanvasRenderingContext2D, w: number, h: number, effects: ClipEffect[], time = 0): void {
+  const active = effects.filter((e) => e.enabled && PIXEL_EFFECT_TYPES.has(e.type))
   if (!active.length) return
   let img: ImageData
   try {
@@ -3441,6 +3544,97 @@ function pixelEffects(ctx: CanvasRenderingContext2D, w: number, h: number, effec
         }
         break
       }
+      case 'fisheye': {
+        const amt = clamp(Number(effectParam(e, 'amount', 0.55)), -1, 1)
+        if (Math.abs(amt) < 0.01) break
+        const snap = new Uint8ClampedArray(data)
+        const cx = w * 0.5
+        const cy = h * 0.5
+        const maxR = Math.hypot(cx, cy)
+        const k = amt * 1.4
+        for (let y = 0; y < h; y++) {
+          const dy = (y - cy) / maxR
+          for (let x = 0; x < w; x++) {
+            const dx = (x - cx) / maxR
+            const r = Math.hypot(dx, dy)
+            let sx = x
+            let sy = y
+            if (r > 0.0001) {
+              const factor = k >= 0
+                ? Math.pow(r, 1 + k) / r
+                : (1 - Math.pow(1 - Math.min(1, r), 1 - k)) / r
+              sx = Math.round(cx + dx * factor * maxR)
+              sy = Math.round(cy + dy * factor * maxR)
+            }
+            const dst = (y * w + x) * 4
+            if (sx >= 0 && sx < w && sy >= 0 && sy < h) {
+              const src = (sy * w + sx) * 4
+              data[dst] = snap[src]
+              data[dst + 1] = snap[src + 1]
+              data[dst + 2] = snap[src + 2]
+              data[dst + 3] = snap[src + 3]
+            } else {
+              data[dst] = 0
+              data[dst + 1] = 0
+              data[dst + 2] = 0
+            }
+          }
+        }
+        break
+      }
+      case 'ripple': {
+        const amt = clamp(Number(effectParam(e, 'amount', 0.45)), 0, 1)
+        if (amt < 0.005) break
+        const freq = Math.max(1, Number(effectParam(e, 'frequency', 10)))
+        const spd = Number(effectParam(e, 'speed', 1.5))
+        const snap = new Uint8ClampedArray(data)
+        const ampPx = amt * Math.min(w, h) * 0.035
+        const phase = time * spd * Math.PI * 2
+        for (let y = 0; y < h; y++) {
+          const ny = y / h
+          const rowShift = Math.sin(ny * freq * Math.PI + phase) * ampPx
+          for (let x = 0; x < w; x++) {
+            const nx = x / w
+            const colShift = Math.cos(nx * freq * Math.PI + phase * 0.8) * ampPx * 0.6
+            const sx = clamp(Math.round(x + rowShift), 0, w - 1)
+            const sy = clamp(Math.round(y + colShift), 0, h - 1)
+            const dst = (y * w + x) * 4
+            const src = (sy * w + sx) * 4
+            data[dst] = snap[src]
+            data[dst + 1] = snap[src + 1]
+            data[dst + 2] = snap[src + 2]
+          }
+        }
+        break
+      }
+      case 'neon': {
+        const amt = clamp(Number(effectParam(e, 'amount', 0.65)), 0, 1)
+        if (amt < 0.005) break
+        const th = clamp(Number(effectParam(e, 'threshold', 0.22)), 0.02, 0.9) * 255
+        const [nr, ng, nb] = hexToRgb(String(effectParam(e, 'color', '#22d3ee')))
+        const snap = new Uint8ClampedArray(data)
+        for (let y = 1; y < h - 1; y++) {
+          for (let x = 1; x < w - 1; x++) {
+            const i = (y * w + x) * 4
+            const lL = luminanceAt(snap, i - 4)
+            const lR = luminanceAt(snap, i + 4)
+            const lU = luminanceAt(snap, i - w * 4)
+            const lD = luminanceAt(snap, i + w * 4)
+            const grad = Math.hypot(lR - lL, lD - lU)
+            if (grad > th) {
+              const k = clamp((grad - th) / 140, 0, 1) * amt
+              data[i] = clamp(snap[i] * (1 - amt * 0.45) + nr * k * 1.4, 0, 255)
+              data[i + 1] = clamp(snap[i + 1] * (1 - amt * 0.45) + ng * k * 1.4, 0, 255)
+              data[i + 2] = clamp(snap[i + 2] * (1 - amt * 0.45) + nb * k * 1.4, 0, 255)
+            } else {
+              data[i] = snap[i] * (1 - amt * 0.45)
+              data[i + 1] = snap[i + 1] * (1 - amt * 0.45)
+              data[i + 2] = snap[i + 2] * (1 - amt * 0.45)
+            }
+          }
+        }
+        break
+      }
     }
   }
   ctx.putImageData(img, 0, 0)
@@ -3462,6 +3656,11 @@ export class Renderer {
   private layerCtx: CanvasRenderingContext2D
   private scratch = document.createElement('canvas')
   private scratchCtx: CanvasRenderingContext2D
+  private transA = document.createElement('canvas')
+  private transACtx: CanvasRenderingContext2D
+  private transB = document.createElement('canvas')
+  private transBCtx: CanvasRenderingContext2D
+  private webgl = new WebGLEngine()
 
   constructor(canvas: HTMLCanvasElement, opaque = true) {
     this.canvas = canvas
@@ -3474,6 +3673,12 @@ export class Renderer {
     const sctx = this.scratch.getContext('2d')
     if (!sctx) throw new Error('Geçici katman bağlamı oluşturulamadı')
     this.scratchCtx = sctx
+    const tactx = this.transA.getContext('2d')
+    if (!tactx) throw new Error('Geçiş A bağlamı oluşturulamadı')
+    this.transACtx = tactx
+    const tbctx = this.transB.getContext('2d')
+    if (!tbctx) throw new Error('Geçiş B bağlamı oluşturulamadı')
+    this.transBCtx = tbctx
   }
 
   resize(w: number, h: number): void {
@@ -3504,17 +3709,45 @@ export class Renderer {
     return this.scratchCtx
   }
 
+  private ensureTransitionBuffer(
+    canvas: HTMLCanvasElement,
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    scaleX: number,
+    scaleY: number,
+  ): CanvasRenderingContext2D {
+    if (canvas.width !== w) canvas.width = w
+    if (canvas.height !== h) canvas.height = h
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.globalAlpha = 1
+    ctx.globalCompositeOperation = 'source-over'
+    ctx.filter = 'none'
+    ctx.clearRect(0, 0, w, h)
+    ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0)
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+    return ctx
+  }
+
   draw(
     project: Project,
     assets: Asset[],
     media: MediaStore,
     time: number,
-    options?: { transparent?: boolean },
+    options?: {
+      transparent?: boolean
+      hoverPreview?: HoverPreview | null
+      selectedClipIds?: string[]
+    },
   ): void {
     const ctx = this.ctx
     const W = project.width
     const H = project.height
-    const scale = this.canvas.width / W
+    const scaleX = this.canvas.width / Math.max(1, W)
+    const scaleY = this.canvas.height / Math.max(1, H)
+    const hoverPreview = options?.hoverPreview ?? null
+    const selectedClipIds = options?.selectedClipIds ?? []
 
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.globalAlpha = 1
@@ -3526,21 +3759,130 @@ export class Renderer {
       ctx.fillStyle = project.background || '#000000'
       ctx.fillRect(0, 0, this.canvas.width, this.canvas.height)
     }
-    ctx.setTransform(scale, 0, 0, scale, 0, 0)
+    ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0)
     ctx.imageSmoothingEnabled = true
     ctx.imageSmoothingQuality = 'high'
 
     const assetMap = new Map(assets.map((a) => [a.id, a]))
 
     const videoTracks = project.tracks.filter((t) => t.type === 'video').reverse()
+
+    let hoverTargetId: string | null = null
+    if (hoverPreview) {
+      const selectedSet = new Set(selectedClipIds)
+      let topActiveId: string | null = null
+      for (const track of videoTracks) {
+        if (track.hidden) continue
+        const trackActive = project.clips
+          .filter(
+            (c) =>
+              c.trackId === track.id &&
+              (c.type === 'video' || c.type === 'image' || c.type === 'adjustment') &&
+              time >= c.start &&
+              time < c.start + c.duration,
+          )
+          .sort((a, b) => a.start - b.start)
+        for (const c of trackActive) {
+          topActiveId = c.id
+          if (selectedSet.has(c.id)) hoverTargetId = c.id
+        }
+      }
+      if (!hoverTargetId) hoverTargetId = topActiveId
+    }
+
+    const withHover = (clip: Clip): Clip => {
+      if (!hoverPreview || clip.id !== hoverTargetId) return clip
+      if (hoverPreview.kind === 'filter') {
+        return { ...clip, filterId: hoverPreview.filterId, filterAmount: 1 }
+      }
+      return {
+        ...clip,
+        effects: [...clip.effects, makeEffect(hoverPreview.effectType, '__hover__')],
+      }
+    }
+
     for (const track of videoTracks) {
       if (track.hidden) continue
       const trackClips = project.clips
-        .filter((c) => c.trackId === track.id && (c.type === 'video' || c.type === 'image'))
+        .filter(
+          (c) =>
+            c.trackId === track.id &&
+            (c.type === 'video' || c.type === 'image' || c.type === 'adjustment'),
+        )
         .sort((a, b) => a.start - b.start)
       const active = trackClips.filter((c) => time >= c.start && time < c.start + c.duration)
+
+      const transitionsByIncoming = new Map<string, { outgoing: Clip; progress: number }>()
+      const consumedOutgoing = new Set<string>()
+      if (this.webgl.available) {
+        for (const clip of active) {
+          if (clip.type === 'adjustment') continue
+          if (clip.transitionIn.kind === 'none' || clip.transitionIn.duration <= 0.001) continue
+          const local = time - clip.start
+          if (local < 0 || local >= clip.transitionIn.duration) continue
+          let outgoing: Clip | null = null
+          for (let i = trackClips.length - 1; i >= 0; i--) {
+            const cand = trackClips[i]
+            if (cand.type === 'adjustment') continue
+            if (cand.id === clip.id || cand.start >= clip.start - 1e-6) continue
+            const candEnd = cand.start + cand.duration
+            const adjacent = Math.abs(candEnd - clip.start) < 0.08
+            const overlapping = candEnd > clip.start && cand.start < clip.start
+            if (adjacent || overlapping) {
+              const candAsset = cand.assetId ? assetMap.get(cand.assetId) : undefined
+              if (candAsset && media.drawable(candAsset)) {
+                outgoing = cand
+                break
+              }
+            }
+          }
+          if (outgoing) {
+            transitionsByIncoming.set(clip.id, {
+              outgoing,
+              progress: clamp(local / clip.transitionIn.duration, 0, 1),
+            })
+            consumedOutgoing.add(outgoing.id)
+          }
+        }
+      }
+
+      const activeIds = new Set(active.map((c) => c.id))
       for (const clip of active) {
-        this.drawMediaClip(ctx, project, assetMap, media, clip, trackClips, time)
+        if (clip.type === 'adjustment') {
+          this.drawAdjustmentClip(ctx, project, withHover(clip), trackClips, time)
+          continue
+        }
+        if (consumedOutgoing.has(clip.id)) continue
+        const tr = transitionsByIncoming.get(clip.id)
+        if (tr) {
+          const cw = this.canvas.width
+          const ch = this.canvas.height
+          const ctxA = this.ensureTransitionBuffer(this.transA, this.transACtx, cw, ch, scaleX, scaleY)
+          const timeA = Math.min(time, tr.outgoing.start + Math.max(0, tr.outgoing.duration - 0.001))
+          this.drawMediaClip(ctxA, project, assetMap, media, withHover(tr.outgoing), trackClips, timeA, {
+            skipTransitionOut: true,
+            skipOverlapAlpha: true,
+          })
+          const ctxB = this.ensureTransitionBuffer(this.transB, this.transBCtx, cw, ch, scaleX, scaleY)
+          this.drawMediaClip(ctxB, project, assetMap, media, withHover(clip), trackClips, time, {
+            skipTransitionIn: true,
+            skipOverlapAlpha: true,
+          })
+          const ok = this.webgl.renderTransition(
+            this.transA,
+            this.transB,
+            ctx,
+            clip.transitionIn.kind,
+            tr.progress,
+            cw,
+            ch,
+          )
+          if (ok) continue
+          if (activeIds.has(tr.outgoing.id)) {
+            this.drawMediaClip(ctx, project, assetMap, media, withHover(tr.outgoing), trackClips, time)
+          }
+        }
+        this.drawMediaClip(ctx, project, assetMap, media, withHover(clip), trackClips, time)
       }
     }
 
@@ -3565,6 +3907,7 @@ export class Renderer {
     clip: Clip,
     siblings: Clip[],
     time: number,
+    opts?: { skipTransitionIn?: boolean; skipTransitionOut?: boolean; skipOverlapAlpha?: boolean },
   ): void {
     if (!clip.assetId) return
     const asset = assetMap.get(clip.assetId)
@@ -3586,24 +3929,38 @@ export class Renderer {
     if (!sw || !sh) return
 
     const local = time - clip.start
-    const ts = transitionState(clip, local, W, H)
+    const ts = transitionState(clip, local, W, H, {
+      skipIn: opts?.skipTransitionIn,
+      skipOut: opts?.skipTransitionOut,
+    })
     const kf = clip.keyframes
     const kx = evaluateKeyframes(kf?.x, local, clip.x)
     const ky = evaluateKeyframes(kf?.y, local, clip.y)
     const kScale = evaluateKeyframes(kf?.scale, local, clip.scale)
     const kRotation = evaluateKeyframes(kf?.rotation, local, clip.rotation)
     const kOpacity = evaluateKeyframes(kf?.opacity, local, clip.opacity)
-    let alpha = clipAlpha(clip, siblings, time) * kOpacity * ts.alpha
+    const baseAlpha = opts?.skipOverlapAlpha
+      ? clipAlpha(clip, [], time)
+      : clipAlpha(clip, siblings, time)
+    let alpha = baseAlpha * kOpacity * ts.alpha
 
-    // Sarsıntı efektini kompozisyon aşamasında uygula.
+    // Sarsıntı efektini kompozisyon aşamasında organik el kamerası hareketi olarak uygula.
+    const effects = resolveAnimatedEffects(clip.effects, local)
     let shakeX = 0
     let shakeY = 0
-    for (const e of clip.effects) {
+    let shakeRot = 0
+    for (const e of effects) {
       if (e.enabled && e.type === 'shake') {
-        const amt = clamp(Number(effectParam(e, 'amount', 0.25)), 0, 1)
-        const rnd = seeded(Math.floor(time * 28) + 7)
-        shakeX += (rnd() - 0.5) * W * 0.05 * amt
-        shakeY += (rnd() - 0.5) * H * 0.05 * amt
+        const amt = clamp(Number(effectParam(e, 'amount', 0.35)), 0, 1)
+        const spd = clamp(Number(effectParam(e, 'speed', 1)), 0.1, 4)
+        const rotAmt = clamp(Number(effectParam(e, 'rotation', 0.35)), 0, 1)
+        const t = time * spd
+        const nx = Math.sin(t * 11.3) * 0.55 + Math.cos(t * 23.7 + 1.1) * 0.3 + Math.sin(t * 41.1 + 2.4) * 0.15
+        const ny = Math.cos(t * 13.1 + 0.7) * 0.55 + Math.sin(t * 27.3 + 2.0) * 0.3 + Math.cos(t * 37.9) * 0.15
+        const nr = Math.sin(t * 9.7 + 1.5) * 0.65 + Math.cos(t * 19.3) * 0.35
+        shakeX += nx * W * 0.032 * amt
+        shakeY += ny * H * 0.032 * amt
+        shakeRot += nr * 3.2 * amt * rotAmt
       }
     }
 
@@ -3625,13 +3982,14 @@ export class Renderer {
     const cx = W / 2 + kx * W + ts.tx + shakeX
     const cy = H / 2 + ky * H + ts.ty + shakeY
 
-    const filter = buildFilter(clip, ts)
+    const filter = buildFilter(clip, ts, effects)
     const shapeMask = clip.mask && clip.mask.shape !== 'none'
     const lut = clip.lutId ? getLut(clip.lutId) : undefined
     const needsLayer =
       clip.chroma.enabled ||
-      clip.effects.some((e) => e.enabled) ||
+      effects.some((e) => e.enabled) ||
       clip.adjust.sharpness > 0.001 ||
+      !!clip.colorGrade?.enabled ||
       !!shapeMask ||
       !!lut
 
@@ -3640,7 +3998,7 @@ export class Renderer {
     ctx.save()
     ctx.globalAlpha = alpha
     ctx.translate(cx, cy)
-    if (kRotation || ts.rotation) ctx.rotate(((kRotation + ts.rotation) * Math.PI) / 180)
+    if (kRotation || ts.rotation || shakeRot) ctx.rotate(((kRotation + ts.rotation + shakeRot) * Math.PI) / 180)
     if (totalScale !== 1) ctx.scale(totalScale, totalScale)
     if (clip.flipH || clip.flipV) ctx.scale(clip.flipH ? -1 : 1, clip.flipV ? -1 : 1)
     applyClipMask(ctx, ts, dw, dh)
@@ -3659,8 +4017,10 @@ export class Renderer {
       paintColorOverlays(ctx, clip, dw, dh)
       ctx.restore()
     } else {
-      const lw = Math.max(1, Math.min(4096, Math.round(dw * totalScale)))
-      const lh = Math.max(1, Math.min(4096, Math.round(dh * totalScale)))
+      const scaleX = this.canvas.width / Math.max(1, W)
+      const scaleY = this.canvas.height / Math.max(1, H)
+      const lw = Math.max(2, Math.min(4096, Math.round(dw * totalScale * scaleX)))
+      const lh = Math.max(2, Math.min(4096, Math.round(dh * totalScale * scaleY)))
       const lctx = this.ensureLayer(lw, lh)
       lctx.filter = filter
       try {
@@ -3670,10 +4030,30 @@ export class Renderer {
       }
       lctx.filter = 'none'
       paintColorOverlays(lctx, clip, lw, lh)
-      if (clip.chroma.enabled) chromaKey(lctx, lw, lh, clip.chroma)
-      pixelEffects(lctx, lw, lh, clip.effects)
-      this.applyEffectOverlays(lctx, clip, lw, lh, time)
-      if (lut) {
+
+      const gpuRes = this.webgl.available
+        ? this.webgl.processClipLayer(this.layer, lctx, lw, lh, {
+            chroma: clip.chroma.enabled ? clip.chroma : undefined,
+            effects,
+            colorGrade: clip.colorGrade?.enabled ? clip.colorGrade : undefined,
+            lut,
+            lutAmount: clip.lutAmount ?? 1,
+            time,
+          })
+        : { chromaDone: false, gpuEffectsDone: false, colorGradeDone: false, lutDone: false }
+
+      if (clip.chroma.enabled && !gpuRes.chromaDone) {
+        chromaKey(lctx, lw, lh, clip.chroma)
+      }
+      if (clip.colorGrade?.enabled && !gpuRes.colorGradeDone) {
+        applyColorGradeCpu(lctx, lw, lh, clip.colorGrade)
+      }
+      const cpuEffects = gpuRes.gpuEffectsDone
+        ? effects.filter((e) => e.enabled && !GPU_EFFECT_TYPES.has(e.type))
+        : effects
+      pixelEffects(lctx, lw, lh, cpuEffects, time)
+      this.applyEffectOverlays(lctx, effects, lw, lh, time, gpuRes.gpuEffectsDone)
+      if (lut && !gpuRes.lutDone) {
         try {
           const image = lctx.getImageData(0, 0, lw, lh)
           applyLutToImageData(image, lut, clip.lutAmount ?? 1)
@@ -3713,15 +4093,16 @@ export class Renderer {
     }
     if (ts.glitch > 0.002) {
       const rnd = seeded(Math.floor(time * 20) + 31)
-      const cw = this.canvas.width
-      const ch = this.canvas.height
+      const srcCanvas = ctx.canvas
+      const cw = srcCanvas.width
+      const ch = srcCanvas.height
       ctx.save()
       for (let i = 0; i < 8; i++) {
         const y = rnd() * H
         const hh = Math.max(2, rnd() * H * 0.05)
         const dx = (rnd() - 0.5) * W * 0.1 * ts.glitch
         ctx.globalAlpha = 0.55 * ts.glitch
-        ctx.drawImage(this.canvas, 0, (y / H) * ch, cw, (hh / H) * ch, dx, y, W, hh)
+        ctx.drawImage(srcCanvas, 0, (y / H) * ch, cw, (hh / H) * ch, dx, y, W, hh)
       }
       ctx.restore()
     }
@@ -3734,15 +4115,94 @@ export class Renderer {
     }
   }
 
+  private drawAdjustmentClip(
+    ctx: CanvasRenderingContext2D,
+    project: Project,
+    clip: Clip,
+    siblings: Clip[],
+    time: number,
+  ): void {
+    const W = project.width
+    const H = project.height
+    const cw = this.canvas.width
+    const ch = this.canvas.height
+    if (cw < 1 || ch < 1) return
+
+    const local = time - clip.start
+    const ts = transitionState(clip, local, W, H)
+    const kf = clip.keyframes
+    const kOpacity = evaluateKeyframes(kf?.opacity, local, clip.opacity)
+    const alpha = clipAlpha(clip, siblings, time) * kOpacity * ts.alpha
+    if (alpha <= 0.002) return
+
+    const effects = resolveAnimatedEffects(clip.effects, local)
+    const filter = buildFilter(clip, ts, effects)
+    const shapeMask = clip.mask && clip.mask.shape !== 'none'
+    const lut = clip.lutId ? getLut(clip.lutId) : undefined
+
+    const lw = Math.max(1, Math.min(4096, cw))
+    const lh = Math.max(1, Math.min(4096, ch))
+    const lctx = this.ensureLayer(lw, lh)
+    lctx.filter = filter
+    lctx.drawImage(this.canvas, 0, 0, cw, ch, 0, 0, lw, lh)
+    lctx.filter = 'none'
+    paintColorOverlays(lctx, clip, lw, lh)
+
+    const gpuRes = this.webgl.available
+      ? this.webgl.processClipLayer(this.layer, lctx, lw, lh, {
+          effects,
+          colorGrade: clip.colorGrade?.enabled ? clip.colorGrade : undefined,
+          lut,
+          lutAmount: clip.lutAmount ?? 1,
+          time,
+        })
+      : { chromaDone: false, gpuEffectsDone: false, colorGradeDone: false, lutDone: false }
+
+    if (clip.colorGrade?.enabled && !gpuRes.colorGradeDone) {
+      applyColorGradeCpu(lctx, lw, lh, clip.colorGrade)
+    }
+    const cpuEffects = gpuRes.gpuEffectsDone
+      ? effects.filter((e) => e.enabled && !GPU_EFFECT_TYPES.has(e.type))
+      : effects
+    pixelEffects(lctx, lw, lh, cpuEffects, time)
+    this.applyEffectOverlays(lctx, effects, lw, lh, time, gpuRes.gpuEffectsDone)
+
+    if (lut && !gpuRes.lutDone) {
+      try {
+        const image = lctx.getImageData(0, 0, lw, lh)
+        applyLutToImageData(image, lut, clip.lutAmount ?? 1)
+        lctx.putImageData(image, 0, 0)
+      } catch (err) {
+        console.warn('LUT uygulanamadı', err)
+      }
+    }
+    if (shapeMask && clip.mask) {
+      applyMaskToCanvas(lctx, this.layer, clip.mask, lw, lh)
+    }
+
+    ctx.save()
+    ctx.globalAlpha = alpha
+    ctx.globalCompositeOperation = compositeFor(clip.blendMode)
+    ctx.translate(W / 2 + ts.tx, H / 2 + ts.ty)
+    if (ts.rotation) ctx.rotate((ts.rotation * Math.PI) / 180)
+    if (ts.scale !== 1) ctx.scale(ts.scale, ts.scale)
+    applyClipMask(ctx, ts, W, H)
+    ctx.filter = 'none'
+    ctx.drawImage(this.layer, -W / 2, -H / 2, W, H)
+    ctx.restore()
+  }
+
   private applyEffectOverlays(
     ctx: CanvasRenderingContext2D,
-    clip: Clip,
+    effects: ClipEffect[],
     w: number,
     h: number,
     time: number,
+    skipGpu = false,
   ): void {
-    for (const e of clip.effects) {
+    for (const e of effects) {
       if (!e.enabled) continue
+      if (skipGpu && GPU_EFFECT_TYPES.has(e.type)) continue
       const amount = clamp(Number(effectParam(e, 'amount', 0.5)), 0, 1)
       switch (e.type) {
         case 'glow':
@@ -3804,7 +4264,7 @@ export class Renderer {
           break
         case 'neon':
         case 'neonOutline':
-          paintGlow(ctx, w, h, amount * 0.75, 20, String(effectParam(e, 'color', '#22d3ee')), 0.42)
+          paintGlow(ctx, w, h, amount * 0.55, 16, String(effectParam(e, 'color', '#22d3ee')), 0.52)
           break
         case 'vignette': {
           paintVignette(
@@ -3813,7 +4273,7 @@ export class Renderer {
             h,
             amount,
             Number(effectParam(e, 'size', 0.55)),
-            '#000000',
+            String(effectParam(e, 'color', '#000000')),
             Number(effectParam(e, 'roundness', 0.5)),
           )
           break
@@ -3830,13 +4290,300 @@ export class Renderer {
           )
           break
         }
-        case 'lightLeak':
-        case 'lightLeakMulti':
-        case 'lensFlare':
-        case 'anamorphicFlare':
-        case 'godRays':
-          paintLightLeak(ctx, w, h, amount, Number(effectParam(e, 'hue', 30)))
+        case 'anamorphicFlare': {
+          const fx = clamp(Number(effectParam(e, 'x', 0.5)), 0, 1) * w
+          const fy = clamp(Number(effectParam(e, 'y', 0.35)), 0, 1) * h
+          const widthScale = clamp(Number(effectParam(e, 'width', 1.2)), 0.3, 4)
+          const [cr, cg, cb] = hexToRgb(String(effectParam(e, 'color', '#38bdf8')))
+          ctx.save()
+          ctx.globalCompositeOperation = 'screen'
+          // Yatay sinema anamorfik çizgisi
+          const streakH = Math.max(4, h * 0.045 * widthScale)
+          const horiz = ctx.createLinearGradient(0, fy, w, fy)
+          horiz.addColorStop(0, `rgba(${cr},${cg},${cb},0)`)
+          horiz.addColorStop(Math.max(0.02, (fx / w) - 0.35), `rgba(${cr},${cg},${cb},${(0.22 * amount).toFixed(3)})`)
+          horiz.addColorStop(clamp(fx / w, 0.05, 0.95), `rgba(255,255,255,${(0.75 * amount).toFixed(3)})`)
+          horiz.addColorStop(Math.min(0.98, (fx / w) + 0.35), `rgba(${cr},${cg},${cb},${(0.22 * amount).toFixed(3)})`)
+          horiz.addColorStop(1, `rgba(${cr},${cg},${cb},0)`)
+          ctx.fillStyle = horiz
+          ctx.save()
+          ctx.translate(0, fy)
+          ctx.scale(1, streakH / (h * 0.14))
+          const vertMask = ctx.createRadialGradient(fx, 0, 1, fx, 0, w * 0.55)
+          vertMask.addColorStop(0, `rgba(255,255,255,${(0.85 * amount).toFixed(3)})`)
+          vertMask.addColorStop(0.25, `rgba(${cr},${cg},${cb},${(0.45 * amount).toFixed(3)})`)
+          vertMask.addColorStop(1, 'rgba(0,0,0,0)')
+          ctx.fillStyle = vertMask
+          ctx.fillRect(0, -h * 0.08, w, h * 0.16)
+          ctx.restore()
+          // Çekirdek parlama
+          const core = ctx.createRadialGradient(fx, fy, 0, fx, fy, Math.min(w, h) * 0.22)
+          core.addColorStop(0, `rgba(255,255,255,${(0.9 * amount).toFixed(3)})`)
+          core.addColorStop(0.25, `rgba(${cr},${cg},${cb},${(0.45 * amount).toFixed(3)})`)
+          core.addColorStop(1, 'rgba(0,0,0,0)')
+          ctx.fillStyle = core
+          ctx.fillRect(0, 0, w, h)
+          // İnce yatay çizgi
+          ctx.fillStyle = horiz
+          ctx.fillRect(0, fy - Math.max(1, streakH * 0.08), w, Math.max(2, streakH * 0.16))
+          ctx.restore()
           break
+        }
+        case 'lensFlare': {
+          const fx = clamp(Number(effectParam(e, 'x', 0.25)), 0, 1) * w
+          const fy = clamp(Number(effectParam(e, 'y', 0.22)), 0, 1) * h
+          const hue = Number(effectParam(e, 'hue', 36))
+          const streaks = Math.max(0, Math.round(Number(effectParam(e, 'streaks', 6))))
+          const diag = Math.hypot(w, h)
+          ctx.save()
+          ctx.globalCompositeOperation = 'screen'
+          // Ana güneş çekirdeği
+          const core = ctx.createRadialGradient(fx, fy, 0, fx, fy, diag * 0.28)
+          core.addColorStop(0, `hsla(${hue}, 90%, 92%, ${(0.85 * amount).toFixed(3)})`)
+          core.addColorStop(0.18, `hsla(${hue}, 95%, 65%, ${(0.45 * amount).toFixed(3)})`)
+          core.addColorStop(0.55, `hsla(${(hue + 25) % 360}, 85%, 50%, ${(0.12 * amount).toFixed(3)})`)
+          core.addColorStop(1, 'rgba(0,0,0,0)')
+          ctx.fillStyle = core
+          ctx.fillRect(0, 0, w, h)
+          // Starburst ışınları
+          if (streaks > 0) {
+            ctx.save()
+            ctx.translate(fx, fy)
+            for (let i = 0; i < streaks; i++) {
+              const ang = (i / streaks) * Math.PI
+              ctx.save()
+              ctx.rotate(ang)
+              const rg = ctx.createLinearGradient(-diag * 0.22, 0, diag * 0.22, 0)
+              rg.addColorStop(0, 'rgba(255,255,255,0)')
+              rg.addColorStop(0.5, `hsla(${hue}, 90%, 80%, ${(0.35 * amount).toFixed(3)})`)
+              rg.addColorStop(1, 'rgba(255,255,255,0)')
+              ctx.fillStyle = rg
+              ctx.fillRect(-diag * 0.22, -1.5, diag * 0.44, 3)
+              ctx.restore()
+            }
+            ctx.restore()
+          }
+          // Optik eksen boyunca iris hayaletleri (aperture ghosts)
+          const dx = w * 0.5 - fx
+          const dy = h * 0.5 - fy
+          const ghosts = [
+            { t: 0.45, r: 0.035, h: (hue + 140) % 360, a: 0.22 },
+            { t: 0.85, r: 0.065, h: (hue + 190) % 360, a: 0.16 },
+            { t: 1.25, r: 0.028, h: (hue + 40) % 360, a: 0.25 },
+            { t: 1.65, r: 0.09, h: (hue + 220) % 360, a: 0.14 },
+            { t: 2.05, r: 0.045, h: (hue + 90) % 360, a: 0.18 },
+          ]
+          for (const g of ghosts) {
+            const gx = fx + dx * g.t
+            const gy = fy + dy * g.t
+            const gr = diag * g.r
+            const gg = ctx.createRadialGradient(gx, gy, gr * 0.1, gx, gy, gr)
+            gg.addColorStop(0, `hsla(${g.h}, 85%, 65%, ${(g.a * 0.4 * amount).toFixed(3)})`)
+            gg.addColorStop(0.78, `hsla(${g.h}, 90%, 60%, ${(g.a * amount).toFixed(3)})`)
+            gg.addColorStop(1, 'rgba(0,0,0,0)')
+            ctx.fillStyle = gg
+            ctx.beginPath()
+            ctx.arc(gx, gy, gr, 0, Math.PI * 2)
+            ctx.fill()
+          }
+          ctx.restore()
+          break
+        }
+        case 'godRays': {
+          const sx = clamp(Number(effectParam(e, 'x', 0.5)), 0, 1) * w
+          const sy = clamp(Number(effectParam(e, 'y', 0.15)), 0, 1) * h
+          const hue = Number(effectParam(e, 'hue', 40))
+          const diag = Math.hypot(w, h) * 1.2
+          ctx.save()
+          ctx.globalCompositeOperation = 'screen'
+          ctx.translate(sx, sy)
+          const rayCount = 11
+          for (let i = 0; i < rayCount; i++) {
+            const ang = (i / rayCount) * Math.PI * 2 + Math.sin(i * 2.1) * 0.12
+            const spread = 0.06 + (i % 3) * 0.035
+            const alphaRay = (0.14 + (i % 2) * 0.08) * amount
+            const rg = ctx.createRadialGradient(0, 0, 0, 0, 0, diag)
+            rg.addColorStop(0, `hsla(${hue}, 90%, 82%, ${alphaRay.toFixed(3)})`)
+            rg.addColorStop(0.45, `hsla(${hue}, 85%, 68%, ${(alphaRay * 0.45).toFixed(3)})`)
+            rg.addColorStop(1, 'rgba(0,0,0,0)')
+            ctx.fillStyle = rg
+            ctx.beginPath()
+            ctx.moveTo(0, 0)
+            ctx.arc(0, 0, diag, ang - spread, ang + spread)
+            ctx.closePath()
+            ctx.fill()
+          }
+          ctx.restore()
+          break
+        }
+        case 'lightLeak':
+        case 'lightLeakMulti': {
+          const pos = clamp(Number(effectParam(e, 'position', 0.2)), 0, 1)
+          const hue = Number(effectParam(e, 'hue', 28))
+          const lx = pos * w
+          const ly = h * 0.15
+          const diag = Math.hypot(w, h)
+          ctx.save()
+          ctx.globalCompositeOperation = 'screen'
+          const g1 = ctx.createRadialGradient(lx, ly, 0, lx, ly, diag * 0.85)
+          g1.addColorStop(0, `hsla(${hue}, 96%, 64%, ${(0.52 * amount).toFixed(3)})`)
+          g1.addColorStop(0.38, `hsla(${(hue + 28) % 360}, 92%, 55%, ${(0.22 * amount).toFixed(3)})`)
+          g1.addColorStop(1, 'rgba(0,0,0,0)')
+          ctx.fillStyle = g1
+          ctx.fillRect(0, 0, w, h)
+          const g2 = ctx.createRadialGradient(w - lx * 0.6, h * 0.85, 0, w - lx * 0.6, h * 0.85, diag * 0.65)
+          g2.addColorStop(0, `hsla(${(hue + 52) % 360}, 90%, 58%, ${(0.28 * amount).toFixed(3)})`)
+          g2.addColorStop(1, 'rgba(0,0,0,0)')
+          ctx.fillStyle = g2
+          ctx.fillRect(0, 0, w, h)
+          ctx.restore()
+          break
+        }
+        case 'motionBlur': {
+          const amt = clamp(Number(effectParam(e, 'amount', 14)), 0, 60)
+          if (amt < 0.5) break
+          const rad = (Number(effectParam(e, 'angle', 0)) * Math.PI) / 180
+          const dx = Math.cos(rad) * amt
+          const dy = Math.sin(rad) * amt
+          this.copyToScratch(this.layer, w, h)
+          const taps = 8
+          ctx.save()
+          ctx.globalAlpha = 1 / (taps + 1)
+          for (let i = 1; i <= taps; i++) {
+            const frac = (i / taps - 0.5) * 2
+            ctx.drawImage(this.scratch, dx * frac, dy * frac, w, h)
+          }
+          ctx.restore()
+          break
+        }
+        case 'radialBlur': {
+          const amt = clamp(Number(effectParam(e, 'amount', 0.5)), 0, 1)
+          if (amt < 0.01) break
+          const cx = clamp(Number(effectParam(e, 'x', 0.5)), 0, 1) * w
+          const cy = clamp(Number(effectParam(e, 'y', 0.5)), 0, 1) * h
+          this.copyToScratch(this.layer, w, h)
+          const taps = 7
+          ctx.save()
+          for (let i = 1; i <= taps; i++) {
+            const s = 1 + (i / taps) * amt * 0.16
+            ctx.globalAlpha = 0.22 * (1 - i / (taps + 2))
+            ctx.save()
+            ctx.translate(cx, cy)
+            ctx.scale(s, s)
+            ctx.translate(-cx, -cy)
+            ctx.drawImage(this.scratch, 0, 0, w, h)
+            ctx.restore()
+          }
+          ctx.restore()
+          break
+        }
+        case 'tiltShift': {
+          const blurPx = clamp(Number(effectParam(e, 'amount', 10)), 0.5, 30)
+          const pos = clamp(Number(effectParam(e, 'position', 0.5)), 0.05, 0.95)
+          const band = clamp(Number(effectParam(e, 'band', 0.24)), 0.05, 0.8)
+          // Scratch üzerine bulanık kopyayı al ve odak maskesiyle birleştir
+          const sctx = this.scratchCtx
+          this.scratch.width = w
+          this.scratch.height = h
+          sctx.save()
+          sctx.filter = `blur(${blurPx.toFixed(1)}px)`
+          sctx.drawImage(this.layer, 0, 0, w, h)
+          sctx.filter = 'none'
+          sctx.globalCompositeOperation = 'destination-out'
+          const topEdge = clamp(pos - band * 0.5, 0, 1)
+          const botEdge = clamp(pos + band * 0.5, 0, 1)
+          const feather = 0.16
+          const grad = sctx.createLinearGradient(0, 0, 0, h)
+          grad.addColorStop(0, 'rgba(0,0,0,0)')
+          grad.addColorStop(clamp(topEdge - feather, 0, 1), 'rgba(0,0,0,0)')
+          grad.addColorStop(topEdge, 'rgba(0,0,0,1)')
+          grad.addColorStop(botEdge, 'rgba(0,0,0,1)')
+          grad.addColorStop(clamp(botEdge + feather, 0, 1), 'rgba(0,0,0,0)')
+          grad.addColorStop(1, 'rgba(0,0,0,0)')
+          sctx.fillStyle = grad
+          sctx.fillRect(0, 0, w, h)
+          sctx.restore()
+          ctx.drawImage(this.scratch, 0, 0, w, h)
+          break
+        }
+        case 'dream': {
+          // Orton Effect: net taban üzerine bulanık ve parlak kopyayı screen ile karıştır
+          this.scratch.width = w
+          this.scratch.height = h
+          const sctx = this.scratchCtx
+          sctx.save()
+          sctx.filter = `blur(${(6 + amount * 14).toFixed(1)}px) brightness(${(1.08 + amount * 0.2).toFixed(2)}) saturate(1.2)`
+          sctx.drawImage(this.layer, 0, 0, w, h)
+          sctx.restore()
+          ctx.save()
+          ctx.globalCompositeOperation = 'screen'
+          ctx.globalAlpha = amount * 0.58
+          ctx.drawImage(this.scratch, 0, 0, w, h)
+          ctx.restore()
+          break
+        }
+        case 'kaleidoscope': {
+          const segs = Math.max(4, Math.round(Number(effectParam(e, 'segments', 6)) / 2) * 2)
+          const baseAng = (Number(effectParam(e, 'angle', 0)) * Math.PI) / 180
+          this.copyToScratch(this.layer, w, h)
+          const cx = w * 0.5
+          const cy = h * 0.5
+          const r = Math.hypot(cx, cy)
+          const step = (Math.PI * 2) / segs
+          ctx.save()
+          ctx.clearRect(0, 0, w, h)
+          for (let i = 0; i < segs; i++) {
+            ctx.save()
+            ctx.translate(cx, cy)
+            ctx.rotate(baseAng + i * step)
+            if (i % 2 === 1) ctx.scale(1, -1)
+            ctx.beginPath()
+            ctx.moveTo(0, 0)
+            ctx.arc(0, 0, r, -step * 0.52, step * 0.52)
+            ctx.closePath()
+            ctx.clip()
+            ctx.rotate(-baseAng)
+            ctx.drawImage(this.scratch, -cx, -cy, w, h)
+            ctx.restore()
+          }
+          ctx.restore()
+          break
+        }
+        case 'halftone': {
+          const cell = Math.max(4, Math.round(Number(effectParam(e, 'size', 8))))
+          const mix = clamp(amount, 0, 1)
+          if (mix < 0.01) break
+          let img: ImageData
+          try {
+            img = ctx.getImageData(0, 0, w, h)
+          } catch {
+            break
+          }
+          const d = img.data
+          this.copyToScratch(this.layer, w, h)
+          ctx.save()
+          ctx.globalAlpha = mix
+          ctx.fillStyle = '#0b0d12'
+          ctx.fillRect(0, 0, w, h)
+          for (let y = Math.floor(cell / 2); y < h; y += cell) {
+            for (let x = Math.floor(cell / 2); x < w; x += cell) {
+              const i = (y * w + x) * 4
+              const r = d[i]
+              const g = d[i + 1]
+              const b = d[i + 2]
+              const luma = (r * LUMA_R + g * LUMA_G + b * LUMA_B) / 255
+              const rad = (cell * 0.52) * Math.sqrt(luma)
+              if (rad > 0.35) {
+                ctx.fillStyle = `rgb(${r},${g},${b})`
+                ctx.beginPath()
+                ctx.arc(x, y, rad, 0, Math.PI * 2)
+                ctx.fill()
+              }
+            }
+          }
+          ctx.restore()
+          break
+        }
         case 'grain':
         case 'grainFine':
         case 'grainHeavy':
@@ -3844,15 +4591,25 @@ export class Renderer {
           paintGrain(ctx, w, h, amount, Number(effectParam(e, 'size', 2)), Math.floor(time * 12))
           break
         case 'oldFilm': {
-          paintOverlay(ctx, 'film', amount, w, h)
-          paintGrain(ctx, w, h, amount * 0.8, 3, Math.floor(time * 15))
-          const rnd = seeded(Math.floor(time * 8) + 3)
+          const rnd = seeded(Math.floor(time * 12) + 3)
+          // Hafif pozlama titreşimi (flicker)
+          const flicker = 0.94 + rnd() * 0.12
+          ctx.save()
+          ctx.globalCompositeOperation = 'multiply'
+          ctx.fillStyle = `rgba(245, 232, 205, ${(0.28 * amount * flicker).toFixed(3)})`
+          ctx.fillRect(0, 0, w, h)
+          ctx.restore()
+          paintOverlay(ctx, 'film', amount * 0.85, w, h)
+          paintVignette(ctx, w, h, amount * 0.55, 0.52, '#140e07', 0.45)
+          paintGrain(ctx, w, h, amount * 0.8, 2.5, Math.floor(time * 16))
+          paintDust(ctx, w, h, amount * 0.65, Math.round(45 * amount + 10), time)
           ctx.save()
           ctx.globalCompositeOperation = 'screen'
-          ctx.fillStyle = `rgba(255,255,255,${(0.05 * amount).toFixed(3)})`
-          for (let i = 0; i < 3; i++) {
+          ctx.fillStyle = `rgba(255,248,230,${(0.14 * amount).toFixed(3)})`
+          const scratches = 2 + Math.floor(rnd() * 3)
+          for (let i = 0; i < scratches; i++) {
             const x = rnd() * w
-            ctx.fillRect(x, 0, Math.max(1, rnd() * 2), h)
+            ctx.fillRect(x, 0, Math.max(1, rnd() * 1.8), h)
           }
           ctx.restore()
           break
@@ -3863,14 +4620,42 @@ export class Renderer {
           break
         case 'vhs':
         case 'vhsHeavy': {
-          paintScanlines(ctx, w, h, amount * 0.7, 4)
-          paintGrain(ctx, w, h, amount * 0.5, 2, Math.floor(time * 20))
+          const jitter = clamp(Number(effectParam(e, 'jitter', 0.5)), 0, 1)
+          const rnd = seeded(Math.floor(time * 24) + 19)
+          this.copyToScratch(this.layer, w, h)
+          // Yatay chroma bleed (hafif sola/sağa kırmızı-mavi sızma)
+          const chromaShift = Math.max(2, Math.round(w * 0.006 * amount))
           ctx.save()
           ctx.globalCompositeOperation = 'screen'
-          ctx.globalAlpha = amount * 0.18
-          ctx.fillStyle = '#4be1ff'
-          ctx.fillRect(0, h * 0.12, w, h * 0.06)
+          ctx.globalAlpha = 0.24 * amount
+          ctx.drawImage(this.scratch, -chromaShift, 0, w, h)
+          ctx.drawImage(this.scratch, chromaShift, 0, w, h)
           ctx.restore()
+          // Tracking kayma bandı (aşağı doğru kayan VHS kafa bozulması)
+          if (jitter > 0.02) {
+            const bandY = ((time * 0.18) % 1) * h
+            const bandH = Math.max(8, h * 0.08)
+            ctx.save()
+            for (let s = 0; s < 6; s++) {
+              const sy = (bandY + (s / 6) * bandH) % h
+              const sh = Math.max(2, bandH / 6)
+              const dx = Math.sin(s * 1.3 + time * 30) * w * 0.028 * jitter * amount
+              ctx.drawImage(this.scratch, 0, sy, w, sh, dx, sy, w, sh)
+            }
+            ctx.restore()
+          }
+          // Alt kenar kaset paraziti
+          ctx.save()
+          ctx.globalCompositeOperation = 'screen'
+          ctx.fillStyle = `rgba(210,235,255,${(0.28 * amount).toFixed(3)})`
+          for (let i = 0; i < 12; i++) {
+            const x = rnd() * w
+            const y = h - rnd() * Math.max(8, h * 0.035)
+            ctx.fillRect(x, y, 8 + rnd() * 36, 1.5)
+          }
+          ctx.restore()
+          paintScanlines(ctx, w, h, amount * 0.65, 4)
+          paintGrain(ctx, w, h, amount * 0.45, 2, Math.floor(time * 20))
           break
         }
         case 'bokehOverlay':
@@ -4016,19 +4801,26 @@ export class Renderer {
         case 'glitchBlocks':
         case 'glitchRGB':
         case 'glitchSlice': {
-          const rnd = seeded(Math.floor(time * 16) + 11)
+          const bands = Math.max(2, Math.round(Number(effectParam(e, 'bands', 12))))
+          const rnd = seeded(Math.floor(time * 18) + 11)
           this.copyToScratch(this.layer, w, h)
           ctx.save()
-          for (let i = 0; i < 7; i++) {
+          for (let i = 0; i < bands; i++) {
             const y = rnd() * h
-            const hh = Math.max(2, rnd() * h * 0.06)
-            const dx = (rnd() - 0.5) * w * 0.08 * amount
+            const hh = Math.max(2, rnd() * h * 0.055)
+            const dx = (rnd() - 0.5) * w * 0.11 * amount
             ctx.drawImage(this.scratch, 0, y, w, hh, dx, y, w, hh)
           }
+          // RGB kanal kayması
+          const shift = Math.max(2, Math.round(w * 0.015 * amount))
+          ctx.globalCompositeOperation = 'lighter'
+          ctx.globalAlpha = 0.35 * amount
+          ctx.drawImage(this.scratch, -shift, 0, w, h)
+          ctx.drawImage(this.scratch, shift, 0, w, h)
           ctx.globalCompositeOperation = 'screen'
-          ctx.globalAlpha = amount * 0.25
+          ctx.globalAlpha = amount * 0.28
           ctx.fillStyle = rnd() > 0.5 ? '#ff2d95' : '#22d3ee'
-          ctx.fillRect(0, rnd() * h, w, Math.max(2, rnd() * h * 0.03))
+          ctx.fillRect(rnd() * w * 0.4, rnd() * h, w * (0.2 + rnd() * 0.5), Math.max(2, rnd() * h * 0.025))
           ctx.restore()
           break
         }
@@ -4643,6 +5435,37 @@ export async function syncMediaAt(
     if (!v.paused) v.pause()
     const src = sourceTimeAt(clip, time)
     jobs.push(seekVideo(v, src))
+  }
+  for (const clip of project.clips) {
+    if (
+      (clip.type !== 'video' && clip.type !== 'image') ||
+      clip.transitionIn.kind === 'none' ||
+      clip.transitionIn.duration <= 0.001
+    ) {
+      continue
+    }
+    const local = time - clip.start
+    if (local < 0 || local >= clip.transitionIn.duration) continue
+    const trackVideos = project.clips
+      .filter((c) => c.trackId === clip.trackId && c.type === 'video' && c.assetId)
+      .sort((a, b) => a.start - b.start)
+    for (let i = trackVideos.length - 1; i >= 0; i--) {
+      const cand = trackVideos[i]
+      if (cand.id === clip.id || cand.start >= clip.start - 1e-6) continue
+      const candEnd = cand.start + cand.duration
+      if (Math.abs(candEnd - clip.start) < 0.08) {
+        if (cand.assetId && !used.has(cand.assetId)) {
+          const v = media.video(cand.assetId)
+          if (v) {
+            used.add(cand.assetId)
+            if (!v.paused) v.pause()
+            const src = sourceTimeAt(cand, cand.start + Math.max(0, cand.duration - 0.001))
+            jobs.push(seekVideo(v, src))
+          }
+        }
+        break
+      }
+    }
   }
   media.pauseInactive(used)
   await Promise.all(jobs)

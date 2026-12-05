@@ -1,17 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Pause, Play, SkipBack, SkipForward, Maximize2, Grid3X3, Scan } from 'lucide-react'
-import { useEditor } from '../store'
+import { useEditor, type PreviewScale } from '../store'
 import { projectDuration } from '../types'
 import { MediaStore, Renderer, playMediaAt, syncMediaAt } from '../lib/renderer'
+import { emitLiveTime } from '../lib/playbackBus'
 import { AudioEngine } from '../lib/audio'
 import { clamp, formatTime } from '../lib/time'
 import { IconButton } from './ui'
+import { AudioMeter } from './AudioMeter'
+
+const PREVIEW_SCALES: Array<{ value: PreviewScale; label: string }> = [
+  { value: 1, label: 'Tam' },
+  { value: 0.5, label: '1/2' },
+  { value: 0.25, label: '1/4' },
+]
 
 export function Preview() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const mediaRef = useRef<MediaStore | null>(null)
   const rendererRef = useRef<Renderer | null>(null)
   const audioRef = useRef<AudioEngine | null>(null)
+  const timeLabelRef = useRef<HTMLElement>(null)
+  const liveTimeRef = useRef(0)
   const drawToken = useRef(0)
   const [guides, setGuides] = useState(false)
   const [safe, setSafe] = useState(false)
@@ -20,8 +30,12 @@ export function Preview() {
   const project = useEditor((s) => s.project)
   const assets = useEditor((s) => s.assets)
   const playing = useEditor((s) => s.playing)
+  const playbackRate = useEditor((s) => s.playbackRate)
   const playhead = useEditor((s) => s.playhead)
   const selected = useEditor((s) => s.selected)
+  const hoverPreview = useEditor((s) => s.hoverPreview)
+  const previewScale = useEditor((s) => s.previewScale)
+  const setPreviewScale = useEditor((s) => s.setPreviewScale)
 
   const duration = projectDuration(project)
 
@@ -46,10 +60,12 @@ export function Preview() {
   useEffect(() => {
     const c = canvasRef.current
     if (!c) return
-    c.width = project.width
-    c.height = project.height
-    rendererRef.current?.resize(project.width, project.height)
-  }, [project.width, project.height])
+    const scaledW = Math.max(2, Math.round(project.width * previewScale))
+    const scaledH = Math.max(2, Math.round(project.height * previewScale))
+    c.width = scaledW
+    c.height = scaledH
+    rendererRef.current?.resize(scaledW, scaledH)
+  }, [project.width, project.height, previewScale])
 
   const drawStatic = useCallback(async () => {
     const media = mediaRef.current
@@ -60,13 +76,16 @@ export function Preview() {
     await media.whenReady(st.assets)
     await syncMediaAt(media, st.project, st.assets, st.playhead)
     if (token !== drawToken.current) return
-    renderer.draw(st.project, st.assets, media, st.playhead)
+    renderer.draw(st.project, st.assets, media, st.playhead, {
+      hoverPreview: st.hoverPreview,
+      selectedClipIds: st.selected,
+    })
   }, [])
 
   useEffect(() => {
     if (playing) return
     void drawStatic()
-  }, [playing, playhead, project, assets, drawStatic])
+  }, [playing, playhead, project, assets, hoverPreview, selected, previewScale, drawStatic])
 
   useEffect(() => {
     const audio = audioRef.current
@@ -75,36 +94,61 @@ export function Preview() {
       return
     }
     const start = useEditor.getState()
+    let lastSyncedStorePlayhead = start.playhead
+    liveTimeRef.current = start.playhead
+    emitLiveTime(start.playhead)
 
     let raf = 0
     let last = 0
     let cancelled = false
+    let reachedEnd = false
     const loop = () => {
       const st = useEditor.getState()
       if (!st.playing) return
+      if (st.playhead !== lastSyncedStorePlayhead) {
+        liveTimeRef.current = st.playhead
+        lastSyncedStorePlayhead = st.playhead
+      }
       const now = performance.now()
       const dt = Math.min(0.1, Math.max(0, (now - last) / 1000))
       last = now
       const total = projectDuration(st.project)
-      const t = st.playhead + dt
-      if (t >= total) {
-        st.setPlayhead(total)
+      const rate = st.playbackRate || 1
+      const t = liveTimeRef.current + dt * rate
+      if (t >= total || t <= 0) {
+        const endT = t <= 0 ? 0 : total
+        reachedEnd = true
+        liveTimeRef.current = endT
+        if (timeLabelRef.current) {
+          timeLabelRef.current.textContent = formatTime(endT, true, st.project.fps)
+        }
+        emitLiveTime(endT)
+        st.setPlayhead(endT)
         st.setPlaying(false)
         return
       }
-      st.setPlayhead(t)
+      liveTimeRef.current = t
+      emitLiveTime(t)
+      if (timeLabelRef.current) {
+        timeLabelRef.current.textContent = formatTime(t, true, st.project.fps)
+      }
       const media = mediaRef.current
       const renderer = rendererRef.current
       if (media && renderer) {
         playMediaAt(media, st.project, st.assets, t)
-        renderer.draw(st.project, st.assets, media, t)
+        renderer.draw(st.project, st.assets, media, t, {
+          hoverPreview: st.hoverPreview,
+          selectedClipIds: st.selected,
+        })
       }
       raf = requestAnimationFrame(loop)
     }
 
     // Ses hazır olana kadar saati başlatma: ses/görüntü senkronu korunur.
     void (async () => {
-      await audio?.play(start.project, start.assets, start.playhead)
+      if ((start.playbackRate || 1) === 1) {
+        await audio?.play(start.project, start.assets, start.playhead)
+      }
       if (cancelled) return
       last = performance.now()
       raf = requestAnimationFrame(loop)
@@ -114,8 +158,24 @@ export function Preview() {
       cancelled = true
       cancelAnimationFrame(raf)
       audio?.stop()
+      const st = useEditor.getState()
+      if (!reachedEnd && st.playhead === lastSyncedStorePlayhead && liveTimeRef.current !== lastSyncedStorePlayhead) {
+        st.setPlayhead(liveTimeRef.current)
+      }
     }
   }, [playing])
+
+  useEffect(() => {
+    if (!playing) return
+    const audio = audioRef.current
+    if (!audio) return
+    if (playbackRate !== 1) {
+      audio.stop()
+    } else {
+      const st = useEditor.getState()
+      void audio.play(st.project, st.assets, liveTimeRef.current)
+    }
+  }, [playing, playbackRate])
 
   const onCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const st = useEditor.getState()
@@ -151,7 +211,7 @@ export function Preview() {
   const hasClips = project.clips.length > 0
 
   return (
-    <div className="preview-panel">
+    <div className="preview-panel" data-panel="preview">
       <div className="preview-stage">
         <div className="preview-tools">
           <IconButton
@@ -182,6 +242,16 @@ export function Preview() {
           />
           {guides ? <div className="guide-thirds" aria-hidden /> : null}
           {safe ? <div className="guide-safe" aria-hidden /> : null}
+          {hoverPreview ? (
+            <div className="hover-preview-pill" aria-live="polite">
+              Önizleme
+            </div>
+          ) : null}
+          {playing && playbackRate !== 1 ? (
+            <div className="shuttle-badge" aria-live="polite">
+              {playbackRate > 0 ? `${playbackRate}× İleri` : `${Math.abs(playbackRate)}× Geri`}
+            </div>
+          ) : null}
           {!hasClips ? (
             <div className="preview-empty">
               <div className="empty-badge">Başlamak için</div>
@@ -195,6 +265,7 @@ export function Preview() {
             </div>
           ) : null}
         </div>
+        <AudioMeter engineRef={audioRef} playing={playing} />
       </div>
 
       <div className="transport">
@@ -222,12 +293,24 @@ export function Preview() {
         </div>
 
         <div className="transport-time">
-          <strong>{formatTime(playhead, true, project.fps)}</strong>
+          <strong ref={timeLabelRef}>{formatTime(playhead, true, project.fps)}</strong>
           <span>/</span>
           <span>{formatTime(duration, true, project.fps)}</span>
         </div>
 
         <div className="transport-right">
+          <div className="preview-scale-group" role="group" aria-label="Önizleme Kalitesi" title="Önizleme Kalitesi">
+            {PREVIEW_SCALES.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                className={previewScale === opt.value ? 'active' : ''}
+                onClick={() => setPreviewScale(opt.value)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
           <span className="res-badge">
             {project.width}×{project.height} · {project.fps} fps
           </span>

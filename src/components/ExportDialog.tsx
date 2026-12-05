@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, FolderOpen, X } from 'lucide-react'
+import { Check, FolderOpen, ListPlus, Play, Trash2, X } from 'lucide-react'
 import { useEditor } from '../store'
 import { projectDuration } from '../types'
 import { bridge, type ExportTarget } from '../lib/media'
@@ -10,8 +10,19 @@ import {
   exportProject,
   type ExportFormat,
   type ExportProgress,
+  type ExportSettings,
 } from '../lib/export'
 import { Button, Modal } from './ui'
+
+interface QueueJob {
+  id: string
+  label: string
+  path: string
+  settings: ExportSettings
+  status: 'pending' | 'running' | 'done' | 'error'
+  size?: number
+  error?: string
+}
 
 const RESOLUTIONS = [
   { label: '4K', h: 2160 },
@@ -69,13 +80,25 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const [fps, setFps] = useState(project.fps)
   const [quality, setQuality] = useState(2)
   const [format, setFormat] = useState<ExportFormat>('mp4')
+  const [rangeMode, setRangeMode] = useState<'all' | 'inout'>('all')
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState<ExportProgress | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<{ path: string; size: number } | null>(null)
+  const [queue, setQueue] = useState<QueueJob[]>([])
   const cancelled = useRef(false)
 
-  const duration = projectDuration(project)
+  const fullDuration = projectDuration(project)
+  const hasInOut = typeof project.inPoint === 'number' || typeof project.outPoint === 'number'
+  const rangeStart =
+    rangeMode === 'inout' && hasInOut
+      ? Math.max(0, Math.min(fullDuration, project.inPoint ?? 0))
+      : 0
+  const rangeEnd =
+    rangeMode === 'inout' && hasInOut
+      ? Math.max(rangeStart, Math.min(fullDuration, project.outPoint ?? fullDuration))
+      : fullDuration
+  const duration = Math.max(0, rangeEnd - rangeStart)
   const width = even((height * project.width) / project.height)
   const outHeight = even(height)
   const bitrate = estimateBitrate(width, outHeight, fps, quality)
@@ -138,7 +161,15 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       const result = await exportProject(
         project,
         assets,
-        { width, height: outHeight, fps, bitrate, filename: path, format },
+        {
+          width,
+          height: outHeight,
+          fps,
+          bitrate,
+          filename: path,
+          format,
+          ...(rangeMode === 'inout' && hasInOut ? { rangeStart, rangeEnd } : {}),
+        },
         (p) => {
           if (!cancelled.current) setProgress(p)
         },
@@ -159,10 +190,91 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     }
   }
 
+  const addToQueue = async () => {
+    if (!bridge) {
+      setError('Dışa aktarma masaüstü uygulamasında kullanılabilir.')
+      return
+    }
+    if (duration <= 0) {
+      setError('Zaman çizelgesi boş. Önce bir video ekle.')
+      return
+    }
+    const safeName = (project.name || 'chester').replace(/[\\/:*?"<>|]/g, '-').trim() || 'chester'
+    const suggested = formatInfo.id === 'pngseq' ? '' : `${safeName}.${formatInfo.ext || 'mp4'}`
+    const path = await bridge.chooseExportPath(suggested, formatInfo.target)
+    if (!path) return
+    const settings: ExportSettings = {
+      width,
+      height: outHeight,
+      fps,
+      bitrate,
+      filename: path,
+      format,
+      ...(rangeMode === 'inout' && hasInOut ? { rangeStart, rangeEnd } : {}),
+    }
+    const label = `${isPicture ? `${width}×${outHeight} · ${fps}fps · ` : ''}${formatInfo.label}`
+    setQueue((q) => [...q, { id: `job_${Date.now()}_${q.length}`, label, path, settings, status: 'pending' }])
+    notify('Dışa aktarma kuyruğuna eklendi')
+  }
+
+  const runQueue = async () => {
+    if (!bridge || busy) return
+    const pendingJobs = queue.filter((j) => j.status === 'pending')
+    if (!pendingJobs.length) return
+    cancelled.current = false
+    useEditor.getState().setPlaying(false)
+    setBusy(true)
+    setDone(null)
+    setError(null)
+    let completed = 0
+
+    for (const job of pendingJobs) {
+      if (cancelled.current) break
+      const sink = createFileSink(job.path)
+      if (!sink) {
+        setQueue((q) => q.map((x) => (x.id === job.id ? { ...x, status: 'error', error: 'Dosya yazma hatası' } : x)))
+        continue
+      }
+      setQueue((q) => q.map((x) => (x.id === job.id ? { ...x, status: 'running' } : x)))
+      setProgress({ phase: 'prepare', ratio: 0, frame: 0, totalFrames: 0, eta: 0, message: `${job.label} hazırlanıyor...` })
+      try {
+        const res = await exportProject(
+          project,
+          assets,
+          job.settings,
+          (p) => {
+            if (!cancelled.current) setProgress(p)
+          },
+          () => cancelled.current,
+          sink,
+        )
+        completed++
+        setQueue((q) => q.map((x) => (x.id === job.id ? { ...x, status: 'done', size: res.size } : x)))
+      } catch (err) {
+        const msg = err instanceof ExportCancelled || cancelled.current ? 'İptal edildi' : err instanceof Error ? err.message : 'Hata'
+        setQueue((q) => q.map((x) => (x.id === job.id ? { ...x, status: 'error', error: msg } : x)))
+        if (err instanceof ExportCancelled || cancelled.current) {
+          setError('Kuyruk iptal edildi.')
+          break
+        }
+      }
+    }
+
+    setBusy(false)
+    if (completed > 0 && !cancelled.current) {
+      notify(`${completed} dışa aktarma tamamlandı`)
+    }
+  }
+
+  const pendingCount = queue.filter((j) => j.status === 'pending').length
+
   const percent = Math.round((progress?.ratio ?? 0) * 100)
 
+  const activeSeqName =
+    project.sequences?.find((s) => s.id === project.activeSequenceId)?.name ?? 'Sekans 1'
+
   return (
-    <Modal open={open} onClose={onClose} title="Videoyu Dışa Aktar" width={600} closable={!busy}>
+    <Modal open={open} onClose={onClose} title={`Videoyu Dışa Aktar · ${activeSeqName}`} width={600} closable={!busy}>
       {done ? (
         <div className="export-done">
           <div className="done-icon">
@@ -185,6 +297,34 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
         </div>
       ) : (
         <>
+          {hasInOut ? (
+            <>
+              <div className="export-label">Aralık</div>
+              <div className="export-grid">
+                <button
+                  type="button"
+                  className={`export-option ${rangeMode === 'all' ? 'active' : ''}`}
+                  onClick={() => setRangeMode('all')}
+                  disabled={busy}
+                >
+                  <span>Tüm Proje</span>
+                  <em>{formatClock(fullDuration)}</em>
+                </button>
+                <button
+                  type="button"
+                  className={`export-option ${rangeMode === 'inout' ? 'active' : ''}`}
+                  onClick={() => setRangeMode('inout')}
+                  disabled={busy}
+                >
+                  <span>Giriş – Çıkış (I/O)</span>
+                  <em>
+                    {formatClock(project.inPoint ?? 0)} → {formatClock(project.outPoint ?? fullDuration)}
+                  </em>
+                </button>
+              </div>
+            </>
+          ) : null}
+
           <div className="export-label">Format</div>
           <div className="export-grid">
             {FORMATS.map((f) => (
@@ -324,6 +464,51 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
             </div>
           ) : null}
 
+          {queue.length > 0 ? (
+            <div className="export-queue">
+              <div className="export-label">Render Kuyruğu ({queue.length})</div>
+              {queue.map((job) => (
+                <div key={job.id} className={`export-queue-item ${job.status}`}>
+                  <div className="eq-info">
+                    <strong>{job.label}</strong>
+                    <span>{job.path}</span>
+                  </div>
+                  <span className={`eq-status ${job.status}`}>
+                    {job.status === 'pending'
+                      ? 'Bekliyor'
+                      : job.status === 'running'
+                        ? 'İşleniyor'
+                        : job.status === 'done'
+                          ? job.size
+                            ? formatMB(job.size)
+                            : 'Hazır'
+                          : job.error || 'Hata'}
+                  </span>
+                  {job.status === 'done' ? (
+                    <button
+                      type="button"
+                      className="eq-action"
+                      title="Klasörde göster"
+                      onClick={() => void bridge?.showInFolder(job.path)}
+                    >
+                      <FolderOpen size={13} />
+                    </button>
+                  ) : null}
+                  {job.status !== 'running' ? (
+                    <button
+                      type="button"
+                      className="eq-action"
+                      title="Kuyruktan kaldır"
+                      onClick={() => setQueue((q) => q.filter((x) => x.id !== job.id))}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          ) : null}
+
           <div className="export-actions">
             {busy ? (
               <Button
@@ -337,6 +522,14 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
             ) : (
               <>
                 <Button onClick={onClose}>Vazgeç</Button>
+                <Button variant="soft" onClick={() => void addToQueue()}>
+                  <ListPlus size={14} /> Kuyruğa Ekle
+                </Button>
+                {pendingCount > 0 ? (
+                  <Button variant="soft" onClick={() => void runQueue()}>
+                    <Play size={13} /> Kuyruğu Başlat ({pendingCount})
+                  </Button>
+                ) : null}
                 <Button variant="primary" onClick={() => void run()}>
                   Dışa Aktar
                 </Button>

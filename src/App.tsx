@@ -5,12 +5,19 @@ import { Preview } from './components/Preview'
 import { Timeline } from './components/Timeline'
 import { Inspector } from './components/Inspector'
 import { ExportDialog } from './components/ExportDialog'
+import { HomeScreen } from './components/HomeScreen'
+import { UpdateDialog } from './components/UpdateDialog'
+import { AIConnectDialog, useAiBridgeUI } from './components/AIConnectDialog'
+import { DrawerHost } from './components/DrawerHost'
 import { Modal } from './components/ui'
-import { useEditor } from './store'
+import { useEditor, type MaximizePanel } from './store'
+import { useUpdater } from './lib/update'
+import { initAIBridge, useAiConfirm } from './lib/aiCommands'
 import { projectDuration } from './types'
 import { importFromFiles } from './lib/media'
 import { ensureAllAudioBuffers } from './lib/audio'
 import { useLibrary } from './lib/library'
+import { getLiveTime } from './lib/playbackBus'
 import { flushAutosave, formatAutosaveTime, scheduleAutosave, writeAutosave } from './lib/autosave'
 
 const FONT_EXT = ['ttf', 'otf', 'woff', 'woff2']
@@ -20,6 +27,11 @@ export default function App() {
   const [showHelp, setShowHelp] = useState(false)
   const [dragging, setDragging] = useState(false)
   const dragDepth = useRef(0)
+  const hoveredPanel = useRef<MaximizePanel>('preview')
+  const view = useEditor((s) => s.view)
+  const maximized = useEditor((s) => s.maximized)
+  const drawer = useEditor((s) => s.drawer)
+  const aiConfirm = useAiConfirm((s) => s.pending)
   const assets = useEditor((s) => s.assets)
   const toast = useEditor((s) => s.toast)
   const autosavePending = useEditor((s) => s.autosavePending)
@@ -28,7 +40,11 @@ export default function App() {
   const autosaveAt = useEditor((s) => s.autosaveAt)
 
   useEffect(() => {
+    document.documentElement.dataset.theme = useEditor.getState().theme
     void useLibrary.getState().load()
+    useUpdater.getState().init()
+    initAIBridge()
+    void useAiBridgeUI.getState().refresh()
   }, [])
 
   useEffect(() => {
@@ -62,6 +78,7 @@ export default function App() {
       // Modal açıkken düzenleme kısayolları çalışmasın
       if (document.querySelector('.modal-backdrop')) return
       const st = useEditor.getState()
+      if (st.view === 'home') return
       const mod = e.ctrlKey || e.metaKey
       const key = e.key.toLowerCase()
 
@@ -112,10 +129,34 @@ export default function App() {
           useEditor.setState({ selected: st.project.clips.map((c) => c.id) })
           return
         }
+        if (key === 'g') {
+          e.preventDefault()
+          if (e.shiftKey) st.ungroupSelected()
+          else st.groupSelected()
+          return
+        }
         return
       }
 
       switch (e.code) {
+        case 'Digit2':
+          if (e.shiftKey) {
+            e.preventDefault()
+            st.toggleDrawer('source')
+          }
+          break
+        case 'Digit6':
+          if (e.shiftKey) {
+            e.preventDefault()
+            st.toggleDrawer('mixer')
+          }
+          break
+        case 'Backquote':
+          if (e.shiftKey) {
+            e.preventDefault()
+            st.toggleMaximize(hoveredPanel.current ?? 'preview')
+          }
+          break
         case 'KeyV':
           e.preventDefault()
           st.setTool('select')
@@ -124,7 +165,50 @@ export default function App() {
           e.preventDefault()
           st.setTool('razor')
           break
+        case 'KeyB':
+          e.preventDefault()
+          st.setTool('ripple')
+          break
+        case 'KeyY':
+          e.preventDefault()
+          st.setTool('slip')
+          break
+        case 'KeyJ':
+          e.preventDefault()
+          st.shuttle(-1)
+          break
+        case 'KeyK':
+          e.preventDefault()
+          st.shuttle(0)
+          break
+        case 'KeyL':
+          e.preventDefault()
+          st.shuttle(1)
+          break
+        case 'KeyI':
+          e.preventDefault()
+          st.setInPoint(st.playing ? getLiveTime() : st.playhead)
+          break
+        case 'KeyO':
+          e.preventDefault()
+          st.setOutPoint(st.playing ? getLiveTime() : st.playhead)
+          break
+        case 'KeyX':
+          if (e.altKey) {
+            e.preventDefault()
+            st.clearInOut()
+          }
+          break
+        case 'KeyM':
+          e.preventDefault()
+          st.addMarker(st.playing ? getLiveTime() : st.playhead)
+          break
         case 'Escape':
+          if (st.maximized) {
+            e.preventDefault()
+            st.toggleMaximize(st.maximized)
+            break
+          }
           st.setTool('select')
           st.clearSelection()
           break
@@ -190,9 +274,50 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  const confirmModal = (
+    <Modal
+      open={!!aiConfirm}
+      onClose={() => useAiConfirm.getState().answer(false)}
+      title={aiConfirm?.title || 'AI İşlem Onayı'}
+      width={440}
+    >
+      {aiConfirm ? (
+        <div className="ai-confirm">
+          <p>{aiConfirm.description}</p>
+          <div className="update-actions">
+            <button type="button" className="btn-ghost" onClick={() => useAiConfirm.getState().answer(false)}>
+              Reddet
+            </button>
+            <button type="button" className="btn-primary" onClick={() => useAiConfirm.getState().answer(true)}>
+              {aiConfirm.confirmLabel}
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </Modal>
+  )
+
+  if (view === 'home') {
+    return (
+      <>
+        <HomeScreen />
+        <UpdateDialog />
+        <AIConnectDialog />
+        {confirmModal}
+      </>
+    )
+  }
+
   return (
     <div
-      className="app"
+      className={`app${drawer ? ' has-drawer' : ''}`}
+      data-maximized={maximized ?? undefined}
+      onPointerMove={(e) => {
+        const p = (e.target as HTMLElement | null)?.closest('[data-panel]')?.getAttribute('data-panel')
+        if (p === 'media' || p === 'preview' || p === 'inspector' || p === 'timeline') {
+          hoveredPanel.current = p
+        }
+      }}
       onDragEnter={(e) => {
         if (!e.dataTransfer.types.includes('Files')) return
         dragDepth.current += 1
@@ -275,11 +400,15 @@ export default function App() {
         <MediaPanel />
         <Preview />
         <Inspector />
+        <DrawerHost />
       </div>
 
       <Timeline />
 
       <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} />
+      <UpdateDialog />
+      <AIConnectDialog />
+      {confirmModal}
 
       <Modal open={showHelp} onClose={() => setShowHelp(false)} title="Kısayollar ve İpuçları" width={760}>
         <div className="help-grid">
@@ -292,6 +421,18 @@ export default function App() {
             <div className="help-row">
               <span>Jilet / kesme aracı</span>
               <kbd>C</kbd>
+            </div>
+            <div className="help-row">
+              <span>Ripple / Slip aracı</span>
+              <kbd>B / Y</kbd>
+            </div>
+            <div className="help-row">
+              <span>Giriş / Çıkış (In/Out)</span>
+              <kbd>I / O</kbd>
+            </div>
+            <div className="help-row">
+              <span>İşaretçi ekle (Marker)</span>
+              <kbd>M</kbd>
             </div>
             <div className="help-row">
               <span>İmleçte böl</span>
@@ -329,12 +470,20 @@ export default function App() {
               <span>Tümünü seç</span>
               <kbd>Ctrl + A</kbd>
             </div>
+            <div className="help-row">
+              <span>Klipleri grupla / çöz</span>
+              <kbd>Ctrl + G / Ctrl + Shift + G</kbd>
+            </div>
           </div>
           <div className="help-col">
             <h4>Oynatma ve Proje</h4>
             <div className="help-row">
               <span>Oynat / Duraklat</span>
               <kbd>Boşluk</kbd>
+            </div>
+            <div className="help-row">
+              <span>Shuttle (Geri / Dur / İleri 2×-4×)</span>
+              <kbd>J / K / L</kbd>
             </div>
             <div className="help-row">
               <span>Kare geri / ileri</span>
@@ -363,6 +512,14 @@ export default function App() {
             <div className="help-row">
               <span>Dışa aktar</span>
               <kbd>Ctrl + E</kbd>
+            </div>
+            <div className="help-row">
+              <span>Kaynak Monitörü / Ses Mikseri</span>
+              <kbd>Shift + 2 / Shift + 6</kbd>
+            </div>
+            <div className="help-row">
+              <span>Paneli Büyüt / Küçült</span>
+              <kbd>Shift + `</kbd>
             </div>
             <div className="help-row">
               <span>Kısayol listesi</span>

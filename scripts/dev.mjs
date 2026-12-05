@@ -1,6 +1,24 @@
 import { spawn } from 'node:child_process'
+import net from 'node:net'
 
-const PORT = 5173
+const requestedPort = Number(process.env.VITE_PORT || 5174)
+
+function canListen(port) {
+  return new Promise((resolve) => {
+    const probe = net.createServer()
+    probe.once('error', () => resolve(false))
+    probe.once('listening', () => probe.close(() => resolve(true)))
+    probe.listen(port)
+  })
+}
+
+let PORT = requestedPort
+for (let offset = 0; offset < 20; offset += 1) {
+  if (await canListen(requestedPort + offset)) {
+    PORT = requestedPort + offset
+    break
+  }
+}
 const url = `http://localhost:${PORT}`
 
 const vite = spawn('npx', ['vite', '--port', String(PORT), '--strictPort'], {
@@ -19,10 +37,21 @@ async function waitForServer() {
   return false
 }
 
+function killTree(child) {
+  if (!child || !child.pid) return
+  if (process.platform === 'win32') {
+    spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
+  } else {
+    try {
+      child.kill('SIGTERM')
+    } catch {}
+  }
+}
+
 const ok = await waitForServer()
 if (!ok) {
   console.error('Vite sunucusu başlatılamadı.')
-  vite.kill()
+  killTree(vite)
   process.exit(1)
 }
 
@@ -33,12 +62,12 @@ const electron = spawn('npx', ['electron', '.'], {
 })
 
 electron.on('close', () => {
-  vite.kill()
+  killTree(vite)
   process.exit(0)
 })
 
 process.on('SIGINT', () => {
-  vite.kill()
-  electron.kill()
+  killTree(vite)
+  killTree(electron)
   process.exit(0)
 })

@@ -7,15 +7,21 @@ CapCut benzeri, Windows için masaüstü video editörü. Tarayıcıda değil, g
 Hazır kurulum dosyası:
 
 ```
-release\Chester Setup 2.6.0.exe
+release\Chester Setup 3.1.0.exe
 ```
 
-Çalıştırıp kurulumu tamamlayın. Masaüstünde **Chester** kısayolu oluşur.
+Çalıştırıp kurulumu tamamlayın. Masaüstünde **Chester** kısayolu oluşur. GitHub Releases üzerinden indirildiğinde uygulama içi otomatik güncelleme de çalışır.
 
 Kurulum yapmadan denemek için: `release\win-unpacked\Chester.exe`
 
 ## Neler yapabilirsiniz
 
+- **Başlangıç Ekranı & Temalar:** Proje (`.chester`) ve video dosyalarını ayıran son açılanlar ekranı; **Stüdyo, Aydınlık ve Gece** tema seçenekleri.
+- **Lumetri Renk & Kapsamlar (Scopes):** Lift/Gamma/Gain renk tekerlekleri, RGB eğrileri, Histogram/Waveform/Vectorscope görünümleri.
+- **Ses Mikseri & Essential Sound:** Kanal bazlı Kazanç/Pan/Solo/Mute, otomatik ducking, ses seviyesi dengeleme (`-14 dB`), ritim vuruşu (beat) algılama.
+- **Kaynak Monitörü, Grafik Şablonları & Geçmiş:** Kaynak klip önizlemesi ve I/O kesme, 10 animasyonlu grafik şablonu, History paneli ve marker yönetimi.
+- **Otomatik Güncelleyici:** Uygulama içinden GitHub Releases (`Zeki-wq/Edit-Uygulamasi`) üzerinden tek tıkla sürüm kontrolü ve kurulum.
+- **Chester AI Stüdyosu & MCP Köprüsü:** Dahili AI sohbeti ve `https://github.com/Zeki-wq/Chester-mcp-a-agent` üzerinden Claude Desktop, Claude Code, Codex CLI, Antigravity ve OpenCode bağlantısı (41 geri alınabilir araç).
 - **Medya içe aktarma:** Video (mp4, mov, mkv, webm, avi), ses (mp3, wav, m4a, aac, ogg, flac) ve görsel (png, jpg, webp, gif, bmp). Dosyaları pencereye sürükleyip bırakabilirsiniz.
 - **Zaman çizelgesi:** Çoklu video, yazı ve ses kanalı. Klipleri sürükleyerek taşıma, kenarlarından kırpma, bölme, çoğaltma, manyetik hizalama.
 - **Seçim kutusu:** Boş alanda sol tuşla sürükleyerek birden fazla klibi seçin. Shift ile seçime ekleyin.
@@ -82,6 +88,12 @@ npm run dist    # Windows kurulum dosyası üret
 ```
 
 Teknolojiler: Electron, Vite, React 19, TypeScript, Zustand, WebCodecs, mp4-muxer.
+
+## Otomatik Güncelleme / Yayınlama
+
+1. `package.json` sürümünü (`version`) yükselt ve `npm run dist` çalıştır (`release/` altında `.exe`, `.blockmap` ve `latest.yml` üretilir).
+2. `Zeki-wq/Edit-Uygulamasi` reposunda yeni bir GitHub Release açıp bu dosyaları yükle (`GH_TOKEN` ayarlıysa `npx electron-builder --win nsis -p always` otomatik yükler).
+3. Kullanıcılar Chester içindeki sürüm rozetinden yeni sürümü görüp tek tıkla indirip güncelleyebilir.
 
 ## Notlar
 

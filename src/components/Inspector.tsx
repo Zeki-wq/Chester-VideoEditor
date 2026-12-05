@@ -1,4 +1,7 @@
+import { useRef, useState } from 'react'
 import {
+  ChevronDown,
+  ChevronUp,
   Crop,
   Diamond,
   FlipHorizontal2,
@@ -13,22 +16,37 @@ import {
   Wand2,
 } from 'lucide-react'
 import { useEditor } from '../store'
-import { projectDuration, type Clip, type TextAnimation, type TransitionKind } from '../types'
+import {
+  DEFAULT_AUDIO_FX,
+  DEFAULT_COLOR_CURVES,
+  DEFAULT_COLOR_GRADE,
+  DEFAULT_COLOR_WHEEL,
+  projectDuration,
+  type Clip,
+  type ColorWheel,
+  type TextAnimation,
+  type TransitionKind,
+} from '../types'
 import { formatTime } from '../lib/time'
-import { EFFECT_MAP, getFilter } from '../lib/effects'
+import { EFFECT_MAP, effectDefaults, getFilter } from '../lib/effects'
 import { useLibrary } from '../lib/library'
 import { fontOptions } from '../lib/fonts'
 import { DEFAULT_MASK, type MaskShape } from '../lib/masks'
 import { SPEED_RAMP_PRESETS, type SpeedPoint } from '../lib/speedRamp'
-import type { KeyframeProperty } from '../lib/keyframes'
+import { evaluateKeyframes, type KeyframeProperty } from '../lib/keyframes'
 import { TRANSITIONS } from '../lib/transitions'
 import { Button, ColorField, IconButton, NumberField, Section, Segmented, Slider, Toggle } from './ui'
 import { EasingSelector } from './keyframe/EasingSelector'
+import { GraphEditor } from './keyframe/GraphEditor'
+import { ColorScope } from './ColorScope'
+import { CurvesEditor } from './CurvesEditor'
 
 const TRANSITION_GROUPS = TRANSITIONS.reduce<Record<string, typeof TRANSITIONS>>((acc, t) => {
   ;(acc[t.category] ||= []).push(t)
   return acc
 }, {})
+
+const TRANSITION_KINDS = new Set<TransitionKind>(TRANSITIONS.map((t) => t.kind))
 
 const KEYFRAME_PROPS: Array<{ prop: KeyframeProperty; label: string; get: (c: Clip) => number }> = [
   { prop: 'x', label: 'Yatay konum', get: (c) => c.x },
@@ -86,12 +104,117 @@ const BLEND_MODES: Array<{ value: Clip['blendMode']; label: string }> = [
   { value: 'luminosity', label: 'Parlaklık' },
 ]
 
+function wheelPointToRgb(nx: number, ny: number): { r: number; g: number; b: number } {
+  const mag = Math.min(1, Math.hypot(nx, ny))
+  if (mag < 0.008) return { r: 0, g: 0, b: 0 }
+  const angle = Math.atan2(ny, nx)
+  return {
+    r: Math.cos(angle) * mag,
+    g: Math.cos(angle - (2 * Math.PI) / 3) * mag,
+    b: Math.cos(angle + (2 * Math.PI) / 3) * mag,
+  }
+}
+
+function rgbToWheelPoint(w: ColorWheel): { x: number; y: number } {
+  const x = (2 / 3) * (w.r - 0.5 * w.g - 0.5 * w.b)
+  const y = (2 / 3) * ((Math.sqrt(3) / 2) * (w.g - w.b))
+  const mag = Math.hypot(x, y)
+  if (mag > 1) return { x: x / mag, y: y / mag }
+  return { x, y }
+}
+
+function ColorWheelControl({
+  label,
+  value,
+  disabled,
+  onChange,
+}: {
+  label: string
+  value: ColorWheel
+  disabled?: boolean
+  onChange: (next: ColorWheel) => void
+}) {
+  const wheelRef = useRef<HTMLDivElement>(null)
+  const draggingRef = useRef(false)
+  const pt = rgbToWheelPoint(value)
+
+  const updateFromClient = (clientX: number, clientY: number) => {
+    const el = wheelRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const radius = rect.width / 2
+    if (radius <= 0) return
+    const nx = (clientX - (rect.left + radius)) / radius
+    const ny = (clientY - (rect.top + radius)) / radius
+    const rgb = wheelPointToRgb(nx, ny)
+    onChange({ ...value, ...rgb })
+  }
+
+  return (
+    <div className={`color-wheel-wrap ${disabled ? 'disabled' : ''}`}>
+      <span className="color-wheel-title">{label}</span>
+      <div
+        ref={wheelRef}
+        className="color-wheel"
+        title="Sürükleyerek renk tonunu ayarla, sıfırlamak için çift tıkla"
+        onPointerDown={(e) => {
+          if (disabled) return
+          draggingRef.current = true
+          e.currentTarget.setPointerCapture(e.pointerId)
+          updateFromClient(e.clientX, e.clientY)
+        }}
+        onPointerMove={(e) => {
+          if (!draggingRef.current || disabled) return
+          updateFromClient(e.clientX, e.clientY)
+        }}
+        onPointerUp={(e) => {
+          if (!draggingRef.current) return
+          draggingRef.current = false
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+            e.currentTarget.releasePointerCapture(e.pointerId)
+          }
+        }}
+        onPointerCancel={() => {
+          draggingRef.current = false
+        }}
+        onDoubleClick={() => {
+          if (!disabled) onChange({ ...DEFAULT_COLOR_WHEEL })
+        }}
+      >
+        <span
+          className="color-wheel-dot"
+          style={{
+            left: `${50 + pt.x * 46}%`,
+            top: `${50 + pt.y * 46}%`,
+          }}
+        />
+      </div>
+      <div className="color-wheel-luma">
+        <input
+          type="range"
+          min={-1}
+          max={1}
+          step={0.01}
+          disabled={disabled}
+          value={value.luma}
+          aria-label={`${label} Luma`}
+          onChange={(e) => onChange({ ...value, luma: parseFloat(e.target.value) })}
+        />
+        <span>{value.luma > 0 ? `+${Math.round(value.luma * 100)}` : Math.round(value.luma * 100)}</span>
+      </div>
+    </div>
+  )
+}
+
 function ClipInspector({ clip }: { clip: Clip }) {
   const assets = useEditor((s) => s.assets)
   const project = useEditor((s) => s.project)
   const updateClip = useEditor((s) => s.updateClip)
+  const updateClips = useEditor((s) => s.updateClips)
   const updateText = useEditor((s) => s.updateText)
   const updateAdjust = useEditor((s) => s.updateAdjust)
+  const updateColorGrade = useEditor((s) => s.updateColorGrade)
+  const updateAudioFx = useEditor((s) => s.updateAudioFx)
   const updateCrop = useEditor((s) => s.updateCrop)
   const updateChroma = useEditor((s) => s.updateChroma)
   const updateEffect = useEditor((s) => s.updateEffect)
@@ -104,11 +227,25 @@ function ClipInspector({ clip }: { clip: Clip }) {
   const setSpeedRamp = useEditor((s) => s.setSpeedRamp)
   const fonts = useLibrary((s) => s.fonts)
   const luts = useLibrary((s) => s.luts)
+  const workspaceMode = useEditor((s) => s.workspaceMode)
+  const setWorkspaceMode = useEditor((s) => s.setWorkspaceMode)
+  const [showScope, setShowScope] = useState(false)
+  const [showGraph, setShowGraph] = useState(true)
+  const isPro = workspaceMode === 'pro'
   const asset = clip.assetId ? assets.find((a) => a.id === clip.assetId) : undefined
   const text = clip.text
+  const isAdjustment = clip.type === 'adjustment'
   const isVisual = clip.type === 'video' || clip.type === 'image' || clip.type === 'text'
   const hasAudio = clip.type === 'video' || clip.type === 'audio'
   const filter = getFilter(clip.filterId)
+  const localTime = Math.max(0, playhead - clip.start)
+  const colorGrade = clip.colorGrade ?? DEFAULT_COLOR_GRADE
+  const audioFx = clip.audioFx ?? DEFAULT_AUDIO_FX
+  const selectedIds = useEditor((s) => s.selected)
+  const selectedVisualIds = selectedIds.filter((id) => {
+    const selectedClip = project.clips.find((candidate) => candidate.id === id)
+    return selectedClip && (selectedClip.type === 'video' || selectedClip.type === 'image' || selectedClip.type === 'adjustment')
+  })
 
   const maxDuration =
     asset && (clip.type === 'video' || clip.type === 'audio')
@@ -121,8 +258,16 @@ function ClipInspector({ clip }: { clip: Clip }) {
         <div>
           <h3>{clip.name}</h3>
           <span>
-            {clip.type === 'video' ? 'Video' : clip.type === 'image' ? 'Görsel' : clip.type === 'audio' ? 'Ses' : 'Yazı'} ·{' '}
-            {formatTime(clip.duration)}
+            {clip.type === 'video'
+              ? 'Video'
+              : clip.type === 'image'
+                ? 'Görsel'
+                : clip.type === 'audio'
+                  ? 'Ses'
+                  : clip.type === 'adjustment'
+                    ? 'Ayar Katmanı'
+                    : 'Yazı'}{' '}
+            · {formatTime(clip.duration)}
           </span>
         </div>
         <IconButton label="Klibi sil" danger onClick={() => useEditor.getState().deleteSelected()}>
@@ -178,7 +323,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
         ) : null}
       </Section>
 
-      {clip.type === 'video' || clip.type === 'audio' ? (
+      {isPro && (clip.type === 'video' || clip.type === 'audio') ? (
         <Section title="Hız Eğrisi" right={<Gauge size={14} />}>
           <div className="speed-chips">
             <button
@@ -205,6 +350,34 @@ function ClipInspector({ clip }: { clip: Clip }) {
               ? 'Hız eğrisi aktif: klip süresi korunur, kaynak video eğriye göre hızlanıp yavaşlar.'
               : 'CapCut tarzı hız eğrisi seç; montaj, hero, bullet ve flaş geçişleri hazır.'}
           </p>
+        </Section>
+      ) : null}
+
+      {isAdjustment ? (
+        <Section title="Ayar Katmanı">
+          <Slider
+            label="Opaklık"
+            value={clip.opacity}
+            min={0}
+            max={1}
+            step={0.01}
+            onChange={(v) => updateClip(clip.id, { opacity: v })}
+            format={(v) => `${Math.round(v * 100)}%`}
+          />
+          <label className="select-field">
+            <span>Karışım modu</span>
+            <select
+              value={clip.blendMode}
+              onChange={(e) => updateClip(clip.id, { blendMode: e.target.value as Clip['blendMode'] })}
+            >
+              {BLEND_MODES.map((b) => (
+                <option key={b.value} value={b.value}>
+                  {b.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="micro-hint">Altındaki tüm video katmanlarına renk, LUT, efekt ve maske uygular.</p>
         </Section>
       ) : null}
 
@@ -366,7 +539,25 @@ function ClipInspector({ clip }: { clip: Clip }) {
       ) : null}
 
       {isVisual ? (
-        <Section title="Keyframe Animasyonu" right={<Diamond size={14} />}>
+        <Section
+          title="Keyframe Animasyonu"
+          right={
+            <div className="kf-head-actions">
+              {isPro ? (
+                <button
+                  type="button"
+                  className={`kf-graph-toggle ${showGraph ? 'active' : ''}`}
+                  onClick={() => setShowGraph((v) => !v)}
+                  title="Bezier Grafik Editörü"
+                >
+                  Grafik
+                </button>
+              ) : null}
+              <Diamond size={14} />
+            </div>
+          }
+        >
+          {isPro && showGraph ? <GraphEditor clip={clip} localTime={localTime} /> : null}
           <div className="keyframe-rows">
             {KEYFRAME_PROPS.map((p) => {
               const frames = clip.keyframes?.[p.prop] ?? []
@@ -409,7 +600,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
         </Section>
       ) : null}
 
-      {isVisual ? (
+      {isPro && (isVisual || isAdjustment) ? (
         <Section title="Maske" right={<Crop size={14} />}>
           <label className="select-field">
             <span>Şekil</span>
@@ -538,6 +729,42 @@ function ClipInspector({ clip }: { clip: Clip }) {
             format={(v) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}`}
           />
           <Slider
+            label="Parlak alanlar"
+            value={clip.adjust.highlights}
+            min={-1}
+            max={1}
+            step={0.01}
+            onChange={(v) => updateAdjust(clip.id, { highlights: v })}
+            format={(v) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}`}
+          />
+          <Slider
+            label="Gölgeler"
+            value={clip.adjust.shadows}
+            min={-1}
+            max={1}
+            step={0.01}
+            onChange={(v) => updateAdjust(clip.id, { shadows: v })}
+            format={(v) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}`}
+          />
+          <Slider
+            label="Beyazlar"
+            value={clip.adjust.whites}
+            min={-1}
+            max={1}
+            step={0.01}
+            onChange={(v) => updateAdjust(clip.id, { whites: v })}
+            format={(v) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}`}
+          />
+          <Slider
+            label="Siyahlar"
+            value={clip.adjust.blacks}
+            min={-1}
+            max={1}
+            step={0.01}
+            onChange={(v) => updateAdjust(clip.id, { blacks: v })}
+            format={(v) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}`}
+          />
+          <Slider
             label="Sıcaklık"
             value={clip.adjust.temperature}
             min={-1}
@@ -589,6 +816,10 @@ function ClipInspector({ clip }: { clip: Clip }) {
                 contrast: 1,
                 saturation: 1,
                 exposure: 0,
+                highlights: 0,
+                shadows: 0,
+                whites: 0,
+                blacks: 0,
                 temperature: 0,
                 tint: 0,
                 sharpness: 0,
@@ -599,10 +830,92 @@ function ClipInspector({ clip }: { clip: Clip }) {
           >
             <RotateCcw size={13} /> Ayarları sıfırla
           </Button>
+          {selectedVisualIds.length > 1 ? (
+            <Button
+              onClick={() => updateClips(selectedVisualIds, { adjust: { ...clip.adjust } })}
+              title="Bu temel renk ayarlarını seçili görsel kliplere uygula"
+            >
+              Seçili {selectedVisualIds.length} klibe uygula
+            </Button>
+          ) : null}
         </Section>
       ) : null}
 
-      {clip.type !== 'text' && clip.type !== 'audio' ? (
+      {(clip.type === 'video' || clip.type === 'image' || clip.type === 'adjustment') ? (
+        <Section
+          title="Renk Tekerlekleri (Lumetri)"
+          right={
+            <IconButton
+              label="Renk tekerleklerini sıfırla"
+              onClick={() =>
+                updateColorGrade(clip.id, {
+                  enabled: colorGrade.enabled,
+                  lift: { ...DEFAULT_COLOR_WHEEL },
+                  gamma: { ...DEFAULT_COLOR_WHEEL },
+                  gain: { ...DEFAULT_COLOR_WHEEL },
+                  curves: {
+                    master: [...DEFAULT_COLOR_CURVES.master],
+                    r: [...DEFAULT_COLOR_CURVES.r],
+                    g: [...DEFAULT_COLOR_CURVES.g],
+                    b: [...DEFAULT_COLOR_CURVES.b],
+                  },
+                })
+              }
+            >
+              <RotateCcw size={13} />
+            </IconButton>
+          }
+        >
+          <div className="field-row">
+            <Toggle
+              label="Lumetri açık"
+              checked={colorGrade.enabled}
+              onChange={(v) => updateColorGrade(clip.id, { enabled: v })}
+            />
+            <Toggle label="Histogram" checked={showScope} onChange={setShowScope} />
+          </div>
+          {showScope ? <ColorScope /> : null}
+          <div className="color-wheels-grid">
+            <ColorWheelControl
+              label="Gölgeler"
+              value={colorGrade.lift}
+              disabled={!colorGrade.enabled}
+              onChange={(lift) => updateColorGrade(clip.id, { enabled: true, lift })}
+            />
+            <ColorWheelControl
+              label="Orta Tonlar"
+              value={colorGrade.gamma}
+              disabled={!colorGrade.enabled}
+              onChange={(gamma) => updateColorGrade(clip.id, { enabled: true, gamma })}
+            />
+            <ColorWheelControl
+              label="Parlaklar"
+              value={colorGrade.gain}
+              disabled={!colorGrade.enabled}
+              onChange={(gain) => updateColorGrade(clip.id, { enabled: true, gain })}
+            />
+          </div>
+          <CurvesEditor
+            value={colorGrade.curves}
+            disabled={!colorGrade.enabled}
+            onChange={(curves) => updateColorGrade(clip.id, { enabled: true, curves })}
+          />
+          <p className="micro-hint">
+            Tekerleği sürükleyerek ton ver, sıfırlamak için çift tıkla. Alttaki kaydırıcı Luma ayarlar.
+            {isPro ? '' : ' Daha gelişmiş kurgu araçları için Pro çalışma moduna geçebilirsin.'}
+          </p>
+          {selectedVisualIds.length > 1 ? (
+            <Button
+              onClick={() => updateClips(selectedVisualIds, { colorGrade: JSON.parse(JSON.stringify(colorGrade)) })}
+              title="Bu Lumetri ayarlarını seçili görsel kliplere uygula"
+            >
+              Lumetri’yi seçili {selectedVisualIds.length} klibe uygula
+            </Button>
+          ) : null}
+        </Section>
+      ) : null}
+
+      {isPro && clip.type !== 'text' && clip.type !== 'audio' ? (
         <Section title="3D LUT" right={<Wand2 size={14} />}>
           <label className="select-field">
             <span>LUT dosyası</span>
@@ -656,7 +969,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
             <p className="micro-hint">Henüz efekt yok. Soldaki Efekt sekmesinden ekleyebilirsin.</p>
           ) : (
             <div className="fx-stack">
-              {clip.effects.map((fx) => {
+              {clip.effects.map((fx, idx) => {
                 const def = EFFECT_MAP[fx.type]
                 return (
                   <div key={fx.id} className={`fx-item ${fx.enabled ? '' : 'off'}`}>
@@ -668,6 +981,32 @@ function ClipInspector({ clip }: { clip: Clip }) {
                         onClick={() => updateEffect(clip.id, fx.id, { enabled: !fx.enabled })}
                       />
                       <span>{def?.name ?? fx.type}</span>
+                      <button
+                        type="button"
+                        className="fx-move"
+                        title="Yukarı taşı"
+                        disabled={idx === 0}
+                        onClick={() => useEditor.getState().reorderEffect(clip.id, fx.id, -1)}
+                      >
+                        <ChevronUp size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        className="fx-move"
+                        title="Aşağı taşı"
+                        disabled={idx === clip.effects.length - 1}
+                        onClick={() => useEditor.getState().reorderEffect(clip.id, fx.id, 1)}
+                      >
+                        <ChevronDown size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        className="fx-move"
+                        title="Varsayılana sıfırla"
+                        onClick={() => updateEffect(clip.id, fx.id, { params: effectDefaults(fx.type) })}
+                      >
+                        <RotateCcw size={11} />
+                      </button>
                       <button
                         type="button"
                         className="fx-remove"
@@ -720,17 +1059,37 @@ function ClipInspector({ clip }: { clip: Clip }) {
                           </label>
                         )
                       }
+                      const frames = fx.keyframes?.[p.key] ?? []
+                      const hasKf = frames.length > 0
+                      const atKf = frames.some((f) => Math.abs(f.time - localTime) <= 0.04)
+                      const baseVal = Number(fx.params[p.key] ?? p.default)
+                      const currentVal = hasKf ? evaluateKeyframes(frames, localTime, baseVal) : baseVal
                       return (
-                        <Slider
-                          key={p.key}
-                          label={p.label}
-                          value={Number(fx.params[p.key] ?? p.default)}
-                          min={p.min}
-                          max={p.max}
-                          step={p.step}
-                          onChange={(v) => updateEffect(clip.id, fx.id, { params: { ...fx.params, [p.key]: v } })}
-                          format={(v) => (p.max <= 1 ? `${Math.round(v * 100)}%` : v.toFixed(p.step < 1 ? 2 : 0))}
-                        />
+                        <div key={p.key} className="fx-param-row">
+                          <Slider
+                            label={p.label}
+                            value={currentVal}
+                            min={p.min}
+                            max={p.max}
+                            step={p.step}
+                            onChange={(v) => updateEffect(clip.id, fx.id, { params: { ...fx.params, [p.key]: v } })}
+                            format={(v) => (p.max <= 1 ? `${Math.round(v * 100)}%` : v.toFixed(p.step < 1 ? 2 : 0))}
+                          />
+                          <button
+                            type="button"
+                            className={`fx-kf-btn ${atKf ? 'active' : hasKf ? 'has-kf' : ''}`}
+                            title={
+                              atKf
+                                ? `${p.label} keyframe'ini kaldır`
+                                : `${p.label} için imleçte keyframe ekle`
+                            }
+                            onClick={() =>
+                              useEditor.getState().toggleEffectKeyframe(clip.id, fx.id, p.key, localTime, currentVal)
+                            }
+                          >
+                            <Diamond size={11} />
+                          </button>
+                        </div>
                       )
                     })}
                   </div>
@@ -741,7 +1100,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
         </Section>
       ) : null}
 
-      {clip.type !== 'text' && clip.type !== 'audio' ? (
+      {clip.type === 'video' || clip.type === 'image' ? (
         <Section
           title="Yeşil Perde / Chroma"
           right={<SlidersHorizontal size={14} />}
@@ -805,6 +1164,9 @@ function ClipInspector({ clip }: { clip: Clip }) {
               })
             }
           >
+            {!TRANSITION_KINDS.has(clip.transitionIn.kind) ? (
+              <option value={clip.transitionIn.kind}>{clip.transitionIn.kind}</option>
+            ) : null}
             {Object.entries(TRANSITION_GROUPS).map(([category, items]) => (
               <optgroup key={category} label={category}>
                 {items.map((t) => (
@@ -839,6 +1201,9 @@ function ClipInspector({ clip }: { clip: Clip }) {
               })
             }
           >
+            {!TRANSITION_KINDS.has(clip.transitionOut.kind) ? (
+              <option value={clip.transitionOut.kind}>{clip.transitionOut.kind}</option>
+            ) : null}
             {Object.entries(TRANSITION_GROUPS).map(([category, items]) => (
               <optgroup key={category} label={category}>
                 {items.map((t) => (
@@ -962,6 +1327,87 @@ function ClipInspector({ clip }: { clip: Clip }) {
               Sıfırla
             </Button>
           </div>
+        </Section>
+      ) : null}
+
+      {isPro && hasAudio ? (
+        <Section title="Pro Ses (EQ & Kompresör)" right={<SlidersHorizontal size={14} />}>
+          <Toggle
+            label="Pro Ses FX açık"
+            checked={audioFx.enabled}
+            onChange={(v) => updateAudioFx(clip.id, { enabled: v })}
+          />
+          <div className="audio-presets">
+            <button
+              type="button"
+              onClick={() => updateAudioFx(clip.id, { enabled: true, eqLow: 0, eqMid: 0, eqHigh: 0, compressor: 0 })}
+            >
+              Düz
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                updateAudioFx(clip.id, { enabled: true, eqLow: -2.5, eqMid: 3.5, eqHigh: 2, compressor: 0.55 })
+              }
+            >
+              Podcast
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                updateAudioFx(clip.id, { enabled: true, eqLow: 3.5, eqMid: -1.5, eqHigh: 2, compressor: 0.35 })
+              }
+            >
+              Sinematik
+            </button>
+            <button
+              type="button"
+              title="Klip sesini -14 LUFS yayın seviyesine eşitle"
+              onClick={() => void useEditor.getState().normalizeClipLoudness(clip.id, -14)}
+            >
+              -14 LUFS
+            </button>
+          </div>
+          <Slider
+            label="Bas 120Hz"
+            value={audioFx.eqLow}
+            min={-12}
+            max={12}
+            step={0.5}
+            disabled={clip.muted || !audioFx.enabled}
+            onChange={(v) => updateAudioFx(clip.id, { eqLow: v })}
+            format={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`}
+          />
+          <Slider
+            label="Orta 1.2kHz"
+            value={audioFx.eqMid}
+            min={-12}
+            max={12}
+            step={0.5}
+            disabled={clip.muted || !audioFx.enabled}
+            onChange={(v) => updateAudioFx(clip.id, { eqMid: v })}
+            format={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`}
+          />
+          <Slider
+            label="Tiz 6.5kHz"
+            value={audioFx.eqHigh}
+            min={-12}
+            max={12}
+            step={0.5}
+            disabled={clip.muted || !audioFx.enabled}
+            onChange={(v) => updateAudioFx(clip.id, { eqHigh: v })}
+            format={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`}
+          />
+          <Slider
+            label="Kompresör"
+            value={audioFx.compressor}
+            min={0}
+            max={1}
+            step={0.01}
+            disabled={clip.muted || !audioFx.enabled}
+            onChange={(v) => updateAudioFx(clip.id, { compressor: v })}
+            format={(v) => (v < 0.01 ? '0%' : `${Math.round(v * 100)}%`)}
+          />
         </Section>
       ) : null}
 
@@ -1183,6 +1629,14 @@ function ClipInspector({ clip }: { clip: Clip }) {
           />
         </Section>
       ) : null}
+      {!isPro ? (
+        <div className="express-pro-hint">
+          <span>Express Modu aktif (sade görünüm)</span>
+          <button type="button" onClick={() => setWorkspaceMode('pro')}>
+            Pro’ya Geç
+          </button>
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -1335,7 +1789,7 @@ export function Inspector() {
   const clips = project.clips.filter((c) => selected.includes(c.id))
 
   return (
-    <aside className="inspector">
+    <aside className="inspector" data-panel="inspector">
       {clips.length === 1 ? <ClipInspector clip={clips[0]} /> : null}
       {clips.length > 1 ? (
         <div className="inspector-body">

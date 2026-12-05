@@ -86,6 +86,34 @@ export function parsePalette(data: unknown, source = 'sfx.json'): SfxPalette {
 
 /** Kilnframe stil paletleri (sfx.json içeriği) */
 export const KILNFRAME_PALETTES: Record<string, SfxPalette> = {
+  'sinematik-pro': {
+    version: 1,
+    master_db: -4,
+    pan: 0.25,
+    room: { enabled: true, db: -28 },
+    sounds: {
+      'Bass Drop (Boom)': { synth: 'subDrop', params: { dur: 1.35 }, gain_db: 0 },
+      'Fragman Darbesi': { synth: 'impact', params: { dur: 1.4 }, gain_db: 0 },
+      'Gerilim Yükselişi': { synth: 'riser', params: { dur: 1.6 }, gain_db: -2 },
+      'Hızlı Whip Swoosh': { synth: 'whipWhoosh', params: { dur: 0.36 }, gain_db: -1 },
+      'Kaset Duruşu (Tape)': { synth: 'tapeStop', params: { dur: 0.55 }, gain_db: -2 },
+    },
+    music: 'Sinematik kurgu, fragman ve geçiş vurguları için yüksek kaliteli katmanlı sesler',
+  },
+  'sosyal-medya-viral': {
+    version: 1,
+    master_db: -5,
+    pan: 0.35,
+    room: { enabled: false, db: -36 },
+    sounds: {
+      'DSLR Deklanşör': { synth: 'shutter', gain_db: 0 },
+      'Glitch Kıvılcım': { synth: 'glitchZap', params: { dur: 0.34 }, gain_db: -1 },
+      'Sihirli Parıltı': { synth: 'magicSparkle', params: { dur: 0.85 }, gain_db: -2 },
+      'Keskin Swoosh': { synth: 'whipWhoosh', params: { dur: 0.28 }, gain_db: 0 },
+      'Pop Vurgu': { synth: 'pop', params: { freq: 640 }, gain_db: 4 },
+    },
+    music: 'Reels, Shorts ve TikTok kurguları için enerjik viral ses efektleri',
+  },
   'navy-clay': {
     version: 1,
     master_db: -22,

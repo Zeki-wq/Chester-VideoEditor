@@ -1,8 +1,32 @@
-import type { Asset, AudioEq, Project } from '../types'
+import type { Asset, AudioEq, AudioFx, Project } from '../types'
 import { clamp } from './time'
 import { evaluateSpeedAt, mapTimelineToSourceTime } from './speedRamp'
 
 const dbToGain = (db: number) => Math.pow(10, db / 20)
+
+/**
+ * Ses tamponunun entegre RMS seviyesini dBFS cinsinden ölçüp hedef dB'ye (-14 LUFS)
+ * ulaşmak için gereken kazanç çarpanını döner.
+ */
+export function measureLoudnessGain(buffer: AudioBuffer, targetDb = -14): number {
+  const ch0 = buffer.getChannelData(0)
+  const ch1 = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : null
+  const len = buffer.length
+  if (len <= 0) return 1
+  const step = Math.max(1, Math.floor(len / 120_000))
+  let sum = 0
+  let count = 0
+  for (let i = 0; i < len; i += step) {
+    const v0 = ch0[i] ?? 0
+    const v = ch1 ? (v0 + (ch1[i] ?? 0)) * 0.5 : v0
+    sum += v * v
+    count++
+  }
+  const rms = Math.sqrt(sum / Math.max(1, count))
+  if (rms < 0.0005) return 1
+  const currentDb = 20 * Math.log10(rms)
+  return clamp(dbToGain(targetDb - currentDb), 0.15, 2.0)
+}
 
 const cache = new Map<string, AudioBuffer | null>()
 const pending = new Map<string, Promise<AudioBuffer | null>>()
@@ -77,14 +101,59 @@ export interface AudioPlan {
   fadeOutDur: number
   eq?: AudioEq
   comp?: number
+  audioFx?: AudioFx
+  pan?: number
+  duckIntervals?: Array<{ start: number; end: number }>
+}
+
+function mergeIntervals(raw: Array<{ start: number; end: number }>): Array<{ start: number; end: number }> {
+  if (!raw.length) return []
+  const sorted = [...raw].sort((a, b) => a.start - b.start)
+  const out: Array<{ start: number; end: number }> = [{ ...sorted[0] }]
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = out[out.length - 1]
+    const cur = sorted[i]
+    if (cur.start <= prev.end + 0.08) {
+      prev.end = Math.max(prev.end, cur.end)
+    } else {
+      out.push({ ...cur })
+    }
+  }
+  return out
 }
 
 export function buildPlans(project: Project, assets: Asset[], fromTime: number): AudioPlan[] {
   const assetMap = new Map(assets.map((a) => [a.id, a]))
   const plans: AudioPlan[] = []
+  const hasSolo = project.tracks.some((t) => !!t.solo)
+
+  // Auto-ducking için konuşma/diğer aktif sesli kliplerin aralıklarını topla
+  const nonDuckTracks = new Set(
+    project.tracks
+      .filter((t) => t.type !== 'text' && !t.muted && !t.ducking && (!hasSolo || !!t.solo))
+      .map((t) => t.id),
+  )
+  const speechSpansRaw: Array<{ start: number; end: number }> = []
+  for (const c of project.clips) {
+    if (!nonDuckTracks.has(c.trackId) || c.type === 'text' || c.muted || !c.assetId) continue
+    const a = assetMap.get(c.assetId)
+    if (!a || !a.hasAudio) continue
+    if (c.volume <= 0.01) continue
+    const end = c.start + c.duration
+    if (end <= fromTime + 0.005) continue
+    speechSpansRaw.push({
+      start: Math.max(0, c.start - fromTime),
+      end: Math.max(0, end - fromTime),
+    })
+  }
+  const speechSpans = mergeIntervals(speechSpansRaw)
 
   for (const track of project.tracks) {
     if (track.type === 'text' || track.muted) continue
+    if (hasSolo && !track.solo) continue
+    const trackGain = typeof track.gain === 'number' ? clamp(track.gain, 0, 2) : 1
+    const trackPan = typeof track.pan === 'number' ? clamp(track.pan, -1, 1) : 0
+    const trackDuck = !!track.ducking
     for (const clip of project.clips) {
       if (clip.trackId !== track.id) continue
       if (clip.type === 'text' || clip.muted) continue
@@ -115,7 +184,7 @@ export function buildPlans(project: Project, assets: Asset[], fromTime: number):
       duration = Math.min(duration, available)
       if (duration <= 0.01) continue
 
-      const full = clip.volume * project.masterVolume
+      const full = clip.volume * trackGain * project.masterVolume
       if (full <= 0.0001) continue
 
       const fadeIn = Math.max(0, clip.audioFadeIn)
@@ -126,6 +195,15 @@ export function buildPlans(project: Project, assets: Asset[], fromTime: number):
       if (fadeOut > 0 && localStart > foLocal) {
         startGain = Math.min(startGain, (clip.duration - localStart) / fadeOut)
       }
+
+      const duckIntervals = trackDuck
+        ? speechSpans
+            .map((sp) => ({
+              start: Math.max(when, sp.start),
+              end: Math.min(when + duration, sp.end),
+            }))
+            .filter((sp) => sp.end > sp.start + 0.02)
+        : undefined
 
       plans.push({
         buffer,
@@ -140,10 +218,89 @@ export function buildPlans(project: Project, assets: Asset[], fromTime: number):
         fadeOutDur: fadeOut,
         eq: clip.audioEq,
         comp: clip.audioComp,
+        audioFx: clip.audioFx,
+        pan: trackPan,
+        duckIntervals,
       })
     }
   }
   return plans
+}
+
+export function connectAudioFx(
+  ctx: BaseAudioContext,
+  input: AudioNode,
+  output: AudioNode,
+  fx?: AudioFx,
+): AudioNode[] {
+  if (!fx || !fx.enabled) {
+    input.connect(output)
+    return []
+  }
+
+  const eqLow = clamp(fx.eqLow ?? 0, -24, 24)
+  const eqMid = clamp(fx.eqMid ?? 0, -24, 24)
+  const eqHigh = clamp(fx.eqHigh ?? 0, -24, 24)
+  const comp = clamp(fx.compressor ?? 0, 0, 1)
+
+  if (
+    Math.abs(eqLow) < 0.01 &&
+    Math.abs(eqMid) < 0.01 &&
+    Math.abs(eqHigh) < 0.01 &&
+    comp <= 0.01
+  ) {
+    input.connect(output)
+    return []
+  }
+
+  const created: AudioNode[] = []
+  let tail: AudioNode = input
+
+  const low = ctx.createBiquadFilter()
+  low.type = 'lowshelf'
+  low.frequency.value = 120
+  low.gain.value = eqLow
+  tail.connect(low)
+  tail = low
+  created.push(low)
+
+  const mid = ctx.createBiquadFilter()
+  mid.type = 'peaking'
+  mid.frequency.value = 1200
+  mid.Q.value = 1.0
+  mid.gain.value = eqMid
+  tail.connect(mid)
+  tail = mid
+  created.push(mid)
+
+  const high = ctx.createBiquadFilter()
+  high.type = 'highshelf'
+  high.frequency.value = 6500
+  high.gain.value = eqHigh
+  tail.connect(high)
+  tail = high
+  created.push(high)
+
+  if (comp > 0.01) {
+    const compressor = ctx.createDynamicsCompressor()
+    compressor.threshold.value = -6 - comp * 26
+    compressor.ratio.value = 1.5 + comp * 6.5
+    compressor.knee.value = 12
+    compressor.attack.value = 0.006
+    compressor.release.value = 0.16
+    tail.connect(compressor)
+    tail = compressor
+    created.push(compressor)
+
+    const makeup = ctx.createGain()
+    makeup.gain.value = 1 + comp * 0.45
+    tail.connect(makeup)
+    tail = makeup
+    created.push(makeup)
+  }
+
+  tail.connect(output)
+  return created
 }
 
 function schedulePlan(
@@ -156,58 +313,94 @@ function schedulePlan(
   src.buffer = plan.buffer
   src.playbackRate.value = plan.rate
 
-  // Kaynak → EQ → kompresör → fader → hedef
-  let tail: AudioNode = src
-
-  const eq = plan.eq
-  if (eq && (eq.low || eq.mid || eq.high)) {
-    const low = ctx.createBiquadFilter()
-    low.type = 'lowshelf'
-    low.frequency.value = 200
-    low.gain.value = clamp(eq.low ?? 0, -18, 18)
-    tail.connect(low)
-    tail = low
-
-    const mid = ctx.createBiquadFilter()
-    mid.type = 'peaking'
-    mid.frequency.value = 1200
-    mid.Q.value = 1
-    mid.gain.value = clamp(eq.mid ?? 0, -18, 18)
-    tail.connect(mid)
-    tail = mid
-
-    const high = ctx.createBiquadFilter()
-    high.type = 'highshelf'
-    high.frequency.value = 6000
-    high.gain.value = clamp(eq.high ?? 0, -18, 18)
-    tail.connect(high)
-    tail = high
-  }
-
-  const comp = clamp(plan.comp ?? 0, 0, 1)
-  if (comp > 0.01) {
-    const node = ctx.createDynamicsCompressor()
-    node.threshold.value = -18 - 12 * comp
-    node.knee.value = 6 + 18 * comp
-    node.ratio.value = 1 + 7 * comp
-    node.attack.value = 0.01 - 0.006 * comp
-    node.release.value = 0.25
-    tail.connect(node)
-    tail = node
-
-    const makeup = ctx.createGain()
-    makeup.gain.value = dbToGain(comp * 4)
-    tail.connect(makeup)
-    tail = makeup
-  }
-
   const gain = ctx.createGain()
-  tail.connect(gain)
-  gain.connect(dest)
+
+  // Kaynak → EQ → kompresör → fader → hedef
+  if (plan.audioFx?.enabled) {
+    connectAudioFx(ctx, src, gain, plan.audioFx)
+  } else {
+    let tail: AudioNode = src
+
+    const eq = plan.eq
+    if (eq && (eq.low || eq.mid || eq.high)) {
+      const low = ctx.createBiquadFilter()
+      low.type = 'lowshelf'
+      low.frequency.value = 200
+      low.gain.value = clamp(eq.low ?? 0, -18, 18)
+      tail.connect(low)
+      tail = low
+
+      const mid = ctx.createBiquadFilter()
+      mid.type = 'peaking'
+      mid.frequency.value = 1200
+      mid.Q.value = 1
+      mid.gain.value = clamp(eq.mid ?? 0, -18, 18)
+      tail.connect(mid)
+      tail = mid
+
+      const high = ctx.createBiquadFilter()
+      high.type = 'highshelf'
+      high.frequency.value = 6000
+      high.gain.value = clamp(eq.high ?? 0, -18, 18)
+      tail.connect(high)
+      tail = high
+    }
+
+    const comp = clamp(plan.comp ?? 0, 0, 1)
+    if (comp > 0.01) {
+      const node = ctx.createDynamicsCompressor()
+      node.threshold.value = -18 - 12 * comp
+      node.knee.value = 6 + 18 * comp
+      node.ratio.value = 1 + 7 * comp
+      node.attack.value = 0.01 - 0.006 * comp
+      node.release.value = 0.25
+      tail.connect(node)
+      tail = node
+
+      const makeup = ctx.createGain()
+      makeup.gain.value = dbToGain(comp * 4)
+      tail.connect(makeup)
+      tail = makeup
+    }
+
+    tail.connect(gain)
+  }
+
+  const duckGain = ctx.createGain()
+  let outputNode: AudioNode = duckGain
+
+  if (plan.pan && Math.abs(plan.pan) > 0.01 && typeof ctx.createStereoPanner === 'function') {
+    const panner = ctx.createStereoPanner()
+    panner.pan.value = clamp(plan.pan, -1, 1)
+    duckGain.connect(panner)
+    panner.connect(dest)
+  } else {
+    duckGain.connect(dest)
+  }
+
+  gain.connect(outputNode)
 
   const t0 = base + plan.when
   const end = t0 + plan.duration
   const full = plan.gain
+
+  duckGain.gain.setValueAtTime(1, t0)
+  if (plan.duckIntervals && plan.duckIntervals.length) {
+    const rampDur = 0.22
+    const duckLevel = 0.32
+    for (const iv of plan.duckIntervals) {
+      const ds = Math.max(t0, base + iv.start)
+      const de = Math.min(end, base + iv.end)
+      if (de <= ds + 0.02) continue
+      const rampInStart = Math.max(t0, ds - 0.08)
+      const rampInEnd = Math.min(de, ds + rampDur)
+      const rampOutEnd = Math.min(end, de + rampDur)
+      duckGain.gain.setValueAtTime(1, rampInStart)
+      duckGain.gain.linearRampToValueAtTime(duckLevel, rampInEnd)
+      duckGain.gain.setValueAtTime(duckLevel, Math.max(rampInEnd, de - 0.04))
+      duckGain.gain.linearRampToValueAtTime(1, rampOutEnd)
+    }
+  }
 
   gain.gain.setValueAtTime(Math.max(0.0001, full * plan.startGain), t0)
   if (plan.fadeInRemaining > 0.01) {
@@ -283,6 +476,7 @@ export async function renderMix(
   assets: Asset[],
   duration: number,
   sampleRate = 48000,
+  fromTime = 0,
 ): Promise<AudioBuffer | null> {
   const used = new Set(project.clips.map((c) => c.assetId).filter((id): id is string => !!id))
   const needed = assets.filter((a) => used.has(a.id) && a.hasAudio && a.url)
@@ -293,7 +487,7 @@ export async function renderMix(
     ])
   }
 
-  const plans = buildPlans(project, assets, 0)
+  const plans = buildPlans(project, assets, fromTime)
   if (!plans.length) return null
   const frames = Math.max(1, Math.ceil(duration * sampleRate))
   const ctx = new OfflineAudioContext(2, frames, sampleRate)
@@ -309,6 +503,9 @@ export async function renderMix(
 export class AudioEngine {
   private ctx: AudioContext | null = null
   private master: GainNode | null = null
+  private analyserL: AnalyserNode | null = null
+  private analyserR: AnalyserNode | null = null
+  private timeData = new Float32Array(256)
   private nodes: AudioBufferSourceNode[] = []
   private token = 0
 
@@ -319,8 +516,44 @@ export class AudioEngine {
       const limiter = createLimiter(this.ctx)
       this.master.connect(limiter)
       limiter.connect(this.ctx.destination)
+
+      const splitter = this.ctx.createChannelSplitter(2)
+      const aL = this.ctx.createAnalyser()
+      const aR = this.ctx.createAnalyser()
+      aL.fftSize = 256
+      aR.fftSize = 256
+      limiter.connect(splitter)
+      splitter.connect(aL, 0)
+      splitter.connect(aR, 1)
+      this.analyserL = aL
+      this.analyserR = aR
     }
     return this.ctx
+  }
+
+  getLevels(): { left: number; right: number; clip: boolean } {
+    if (!this.ctx || !this.analyserL || !this.analyserR || this.nodes.length === 0) {
+      return { left: 0, right: 0, clip: false }
+    }
+    const readPeak = (a: AnalyserNode) => {
+      a.getFloatTimeDomainData(this.timeData)
+      let peak = 0
+      let sum = 0
+      for (let i = 0; i < this.timeData.length; i++) {
+        const v = Math.abs(this.timeData[i])
+        if (v > peak) peak = v
+        sum += v * v
+      }
+      const rms = Math.sqrt(sum / this.timeData.length)
+      const val = Math.max(peak * 0.72, rms * 1.45)
+      if (val <= 0.0005) return { norm: 0, over: false }
+      const db = 20 * Math.log10(val)
+      const norm = clamp((db + 54) / 54, 0, 1)
+      return { norm, over: peak >= 0.985 }
+    }
+    const l = readPeak(this.analyserL)
+    const r = readPeak(this.analyserR)
+    return { left: l.norm, right: r.norm, clip: l.over || r.over }
   }
 
   async play(project: Project, assets: Asset[], fromTime: number): Promise<void> {

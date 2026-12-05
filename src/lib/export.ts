@@ -17,6 +17,15 @@ export interface ExportSettings {
   bitrate: number
   filename: string
   format?: ExportFormat
+  rangeStart?: number
+  rangeEnd?: number
+}
+
+function resolveRange(project: Project, settings: ExportSettings) {
+  const totalDur = projectDuration(project)
+  const rangeStart = Math.max(0, Math.min(totalDur, settings.rangeStart ?? 0))
+  const rangeEnd = Math.max(rangeStart, Math.min(totalDur, settings.rangeEnd ?? totalDur))
+  return { rangeStart, rangeEnd, duration: Math.max(0, rangeEnd - rangeStart) }
 }
 
 /** Diske sıralı olmayan (position tabanlı) yazma yapan hedef. */
@@ -182,8 +191,8 @@ async function exportMp4(
   if (typeof VideoEncoder === 'undefined') {
     throw new Error('Bu sistem WebCodecs desteklemiyor. Windows için güncel Chrome/Electron gerekir.')
   }
-  const duration = projectDuration(project)
-  if (duration <= 0) throw new Error('Zaman çizelgesinde klip yok')
+  const { rangeStart, duration } = resolveRange(project, settings)
+  if (duration <= 0) throw new Error('Dışa aktarılacak aralık boş')
 
   const width = Math.max(2, Math.round(settings.width / 2) * 2)
   const height = Math.max(2, Math.round(settings.height / 2) * 2)
@@ -196,14 +205,14 @@ async function exportMp4(
   canvas.width = width
   canvas.height = height
   const renderer = new Renderer(canvas)
-  const media = new MediaStore()
+  const media = new MediaStore(true)
   media.ensureAll(assets)
   await media.whenReady(assets)
 
   if (isCancelled()) throw new ExportCancelled()
 
   onProgress({ phase: 'audio', ratio: 0.01, frame: 0, totalFrames, eta: 0, message: 'Ses miksleniyor...' })
-  const audioBuffer = await renderMix(project, assets, duration, 48000)
+  const audioBuffer = await renderMix(project, assets, duration, 48000, rangeStart)
 
   if (isCancelled()) throw new ExportCancelled()
 
@@ -324,7 +333,7 @@ async function exportMp4(
         } catch {}
         throw new ExportCancelled()
       }
-      const t = Math.min(Math.max(0, duration - 0.0005), i / fps)
+      const t = rangeStart + Math.min(Math.max(0, duration - 0.0005), i / fps)
       await syncMediaAt(media, project, assets, t)
       renderer.draw(project, assets, media, t)
 
@@ -417,8 +426,8 @@ async function exportFrames(
     throw new Error('FFmpeg bulunamadı. Kurulumu yeniden çalıştırın.')
   }
 
-  const duration = projectDuration(project)
-  if (duration <= 0) throw new Error('Zaman çizelgesinde klip yok')
+  const { rangeStart, duration } = resolveRange(project, settings)
+  if (duration <= 0) throw new Error('Dışa aktarılacak aralık boş')
 
   const width = Math.max(2, Math.round(settings.width / 2) * 2)
   const height = Math.max(2, Math.round(settings.height / 2) * 2)
@@ -432,13 +441,13 @@ async function exportFrames(
   canvas.width = width
   canvas.height = height
   const renderer = new Renderer(canvas, !transparent)
-  const media = new MediaStore()
+  const media = new MediaStore(true)
   media.ensureAll(assets)
   await media.whenReady(assets)
   if (isCancelled()) throw new ExportCancelled()
 
   onProgress({ phase: 'audio', ratio: 0.01, frame: 0, totalFrames, eta: 0, message: 'Ses miksleniyor...' })
-  const audioBuffer = await renderMix(project, assets, duration, 48000)
+  const audioBuffer = await renderMix(project, assets, duration, 48000, rangeStart)
   if (isCancelled()) throw new ExportCancelled()
 
   const audioData = audioBuffer ? new Uint8Array(audioBufferToWav(audioBuffer)) : undefined
@@ -459,7 +468,7 @@ async function exportFrames(
     const started = performance.now()
     for (let i = 0; i < totalFrames; i++) {
       if (isCancelled()) throw new ExportCancelled()
-      const t = Math.min(Math.max(0, duration - 0.0005), i / fps)
+      const t = rangeStart + Math.min(Math.max(0, duration - 0.0005), i / fps)
       await syncMediaAt(media, project, assets, t)
       renderer.draw(project, assets, media, t, { transparent })
       const pixels = ctx.getImageData(0, 0, width, height).data
@@ -514,11 +523,11 @@ async function exportAudioOnly(
   isCancelled: () => boolean,
 ): Promise<ExportResult> {
   if (!bridge) throw new Error('Dışa aktarma masaüstü uygulamasında kullanılabilir')
-  const duration = projectDuration(project)
-  if (duration <= 0) throw new Error('Zaman çizelgesinde klip yok')
+  const { rangeStart, duration } = resolveRange(project, settings)
+  if (duration <= 0) throw new Error('Dışa aktarılacak aralık boş')
 
   onProgress({ phase: 'audio', ratio: 0.1, frame: 0, totalFrames: 0, eta: 0, message: 'Ses miksleniyor...' })
-  const buffer = await renderMix(project, assets, duration, 48000)
+  const buffer = await renderMix(project, assets, duration, 48000, rangeStart)
   if (!buffer) throw new Error('Dışa aktarılacak ses yok')
   if (isCancelled()) throw new ExportCancelled()
 

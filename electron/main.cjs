@@ -1,4 +1,4 @@
-const { app, BrowserWindow, protocol, dialog, ipcMain, shell, screen } = require('electron')
+const { app, BrowserWindow, protocol, dialog, ipcMain, shell, screen, safeStorage } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const os = require('node:os')
@@ -7,6 +7,8 @@ const { spawn } = require('node:child_process')
 const { once } = require('node:events')
 const { Readable } = require('node:stream')
 const { scanMediaDir } = require('./relink.cjs')
+const { setupUpdater } = require('./updater.cjs')
+const { setupAIBridge } = require('./bridge.cjs')
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -108,6 +110,97 @@ function ffmpegPath() {
 }
 
 const ffmpegSessions = new Map()
+
+function aiProviderConfigPath() {
+  return path.join(app.getPath('userData'), 'ai-providers.json')
+}
+
+function readAiProviderConfig() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(aiProviderConfigPath(), 'utf8'))
+    return {
+      provider: raw.provider || 'openai',
+      model: raw.model || '',
+      baseUrl: raw.baseUrl || '',
+      hasApiKey: typeof raw.encryptedApiKey === 'string' && raw.encryptedApiKey.length > 0,
+    }
+  } catch {
+    return { provider: 'openai', model: '', baseUrl: '', hasApiKey: false }
+  }
+}
+
+function readAiProviderSecret() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(aiProviderConfigPath(), 'utf8'))
+    if (!raw.encryptedApiKey || !safeStorage.isEncryptionAvailable()) return ''
+    return safeStorage.decryptString(Buffer.from(raw.encryptedApiKey, 'base64'))
+  } catch {
+    return ''
+  }
+}
+
+ipcMain.handle('ai:provider-config', () => readAiProviderConfig())
+
+ipcMain.handle('ai:provider-chat', async (_event, input) => {
+  const config = readAiProviderConfig()
+  const secret = readAiProviderSecret()
+  const messages = Array.isArray(input?.messages)
+    ? input.messages
+        .filter((m) => m && (m.role === 'user' || m.role === 'assistant' || m.role === 'system') && typeof m.content === 'string')
+        .slice(-40)
+    : []
+  if (!messages.length) throw new Error('AI mesajı gerekli')
+  if (config.provider !== 'local' && !secret) throw new Error('Önce AI API anahtarını kaydet')
+  const model = config.model || (config.provider === 'anthropic' ? 'claude-3-5-haiku-latest' : 'gpt-4.1-mini')
+  let url
+  let headers = { 'Content-Type': 'application/json' }
+  let body
+  if (config.provider === 'anthropic') {
+    url = 'https://api.anthropic.com/v1/messages'
+    headers = { ...headers, 'x-api-key': secret, 'anthropic-version': '2023-06-01' }
+    const system = messages.find((m) => m.role === 'system')
+    body = { model, max_tokens: 2048, ...(system ? { system: system.content } : {}), messages: messages.filter((m) => m.role !== 'system') }
+  } else {
+    const base = (config.baseUrl || (config.provider === 'local' ? 'http://localhost:11434/v1' : 'https://api.openai.com/v1')).replace(/\/$/, '')
+    url = `${base}/chat/completions`
+    if (secret) headers.Authorization = `Bearer ${secret}`
+    body = { model, messages, temperature: 0.2 }
+  }
+  const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) })
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(data?.error?.message || data?.error || `AI isteği başarısız (${response.status})`)
+  const text = config.provider === 'anthropic' ? data?.content?.find((part) => part.type === 'text')?.text : data?.choices?.[0]?.message?.content
+  if (typeof text !== 'string' || !text.trim()) throw new Error('AI boş yanıt döndürdü')
+  return { text, provider: config.provider, model }
+})
+
+ipcMain.handle('ai:provider-save', async (_event, input) => {
+  if (!input || typeof input !== 'object') throw new Error('AI sağlayıcı ayarı geçersiz')
+  const provider = ['openai', 'anthropic', 'local'].includes(input.provider) ? input.provider : 'openai'
+  const model = typeof input.model === 'string' ? input.model.trim().slice(0, 160) : ''
+  const baseUrl = typeof input.baseUrl === 'string' ? input.baseUrl.trim().slice(0, 500) : ''
+  const apiKey = typeof input.apiKey === 'string' ? input.apiKey.trim() : ''
+  const previous = (() => {
+    try {
+      return JSON.parse(fs.readFileSync(aiProviderConfigPath(), 'utf8'))
+    } catch {
+      return {}
+    }
+  })()
+  let encryptedApiKey = previous.encryptedApiKey || ''
+  if (apiKey) {
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows güvenli anahtar deposu kullanılamıyor')
+    encryptedApiKey = safeStorage.encryptString(apiKey).toString('base64')
+  }
+  if (input.clearApiKey === true) encryptedApiKey = ''
+  await fs.promises.mkdir(path.dirname(aiProviderConfigPath()), { recursive: true })
+  await fs.promises.writeFile(
+    aiProviderConfigPath(),
+    JSON.stringify({ provider, model, baseUrl, encryptedApiKey }, null, 2),
+    'utf8',
+  )
+  return readAiProviderConfig()
+})
 
 function buildFfmpegArgs(opts, audioPath) {
   const { outputPath, width, height, fps, format } = opts
@@ -229,7 +322,89 @@ ipcMain.handle('export:ffmpeg-cancel', async (_e, id) => {
   return true
 })
 
-/* ── Medya yeniden bağlama ──────────────────────────────────── */
+/* ── Medya yeniden bağlama & Proxy ─────────────────────────── */
+
+function toMediaUrl(filePath) {
+  return 'kurgu-media://local/' + encodeURIComponent(filePath)
+}
+
+const proxyJobs = new Map()
+
+ipcMain.handle('media:create-proxy', async (_evt, sourcePath) => {
+  if (typeof sourcePath !== 'string' || !sourcePath) {
+    throw new Error('Geçersiz kaynak dosya yolu')
+  }
+  const exe = ffmpegPath()
+  if (!exe) throw new Error('FFmpeg bulunamadı (kurulum eksik)')
+
+  const stat = await fs.promises.stat(sourcePath)
+  const hash = crypto
+    .createHash('md5')
+    .update(`${sourcePath}|${stat.mtimeMs}|${stat.size}`)
+    .digest('hex')
+
+  const proxyDir = path.join(app.getPath('userData'), 'proxies')
+  await fs.promises.mkdir(proxyDir, { recursive: true })
+  const proxyPath = path.join(proxyDir, `${hash}.mp4`)
+
+  try {
+    const existing = await fs.promises.stat(proxyPath)
+    if (existing.isFile() && existing.size > 0) {
+      return { path: proxyPath, url: toMediaUrl(proxyPath) }
+    }
+  } catch {}
+
+  const inflight = proxyJobs.get(proxyPath)
+  if (inflight) return inflight
+
+  const job = (async () => {
+    const tmpPath = path.join(proxyDir, `${hash}.${crypto.randomUUID().slice(0, 8)}.tmp.mp4`)
+    const args = [
+      '-hide_banner',
+      '-loglevel', 'error',
+      '-y',
+      '-i', sourcePath,
+      '-vf', 'scale=-2:540',
+      '-c:v', 'libx264',
+      '-preset', 'ultrafast',
+      '-crf', '24',
+      '-g', '15',
+      '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac',
+      '-b:a', '96k',
+      '-movflags', '+faststart',
+      tmpPath,
+    ]
+
+    let stderr = ''
+    const code = await new Promise((resolve) => {
+      const child = spawn(exe, args, { stdio: ['ignore', 'ignore', 'pipe'] })
+      child.stderr.on('data', (d) => {
+        stderr = (stderr + d.toString()).slice(-6000)
+      })
+      child.on('error', (err) => {
+        stderr += `\n${err.message}`
+        resolve(-1)
+      })
+      child.on('close', (c) => resolve(c ?? -1))
+    })
+
+    if (code !== 0) {
+      await fs.promises.unlink(tmpPath).catch(() => {})
+      throw new Error(stderr.trim() || `Proxy FFmpeg çıkış kodu ${code}`)
+    }
+
+    await fs.promises.rename(tmpPath, proxyPath)
+    return { path: proxyPath, url: toMediaUrl(proxyPath) }
+  })()
+
+  proxyJobs.set(proxyPath, job)
+  try {
+    return await job
+  } finally {
+    proxyJobs.delete(proxyPath)
+  }
+})
 
 ipcMain.handle('media:relink-folder', async () => {
   const res = await dialog.showOpenDialog({
@@ -247,6 +422,8 @@ ipcMain.handle('file:write-buffer', async (_e, filePath, data) => {
   await fs.promises.writeFile(filePath, buf)
   return true
 })
+
+let mainWin = null
 
 function createWindow() {
   const area = screen.getPrimaryDisplay().workAreaSize
@@ -274,6 +451,10 @@ function createWindow() {
 
   win.setMenuBarVisibility(false)
   win.once('ready-to-show', () => win.show())
+  mainWin = win
+  win.on('closed', () => {
+    if (mainWin === win) mainWin = null
+  })
 
   const devUrl = process.env.VITE_DEV_SERVER_URL
   if (devUrl) {
@@ -448,9 +629,31 @@ app.whenReady().then(() => {
     shell.showItemInFolder(filePath)
   })
 
+  ipcMain.handle('project:read', async (_e, filePath) => {
+    try {
+      if (typeof filePath !== 'string' || !filePath) return null
+      const stat = await fs.promises.stat(filePath)
+      const data = await fs.promises.readFile(filePath, 'utf8')
+      return { path: filePath, data, size: stat.size, mtimeMs: stat.mtimeMs }
+    } catch {
+      return null
+    }
+  })
+
+  ipcMain.handle('file:stat', async (_e, filePath) => {
+    try {
+      const stat = await fs.promises.stat(filePath)
+      return { exists: true, size: stat.size, mtimeMs: stat.mtimeMs }
+    } catch {
+      return { exists: false, size: 0, mtimeMs: 0 }
+    }
+  })
+
   ipcMain.handle('app:version', () => app.getVersion())
 
   createWindow()
+  setupUpdater(() => mainWin)
+  setupAIBridge(() => mainWin)
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

@@ -1,5 +1,8 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Activity,
+  ArrowLeftRight,
+  Bookmark,
   ClipboardPaste,
   Copy,
   Crosshair,
@@ -12,6 +15,7 @@ import {
   Magnet,
   Maximize,
   MousePointer2,
+  MoveHorizontal,
   Music,
   Plus,
   Redo2,
@@ -29,6 +33,8 @@ import { useEditor } from '../store'
 import { projectDuration, type Asset, type Clip, type Track } from '../types'
 import { clamp, formatTime } from '../lib/time'
 import { cachedBuffer, ensureAudioBuffer } from '../lib/audio'
+import { getCachedFilmstrip, requestFilmstrip } from '../lib/filmstrip'
+import { getLiveTime, onLiveTime } from '../lib/playbackBus'
 import { IconButton } from './ui'
 
 const ROW_H = 38
@@ -88,6 +94,7 @@ type DragMode = 'move' | 'trim-l' | 'trim-r'
 function trackTypeForClip(clip: Clip): Track['type'] {
   if (clip.type === 'text') return 'text'
   if (clip.type === 'audio') return 'audio'
+  if (clip.type === 'adjustment') return 'video'
   return 'video'
 }
 
@@ -98,6 +105,9 @@ function collectSnapTargets(excludeIds: string[]): number[] {
   for (const c of st.project.clips) {
     if (skip.has(c.id)) continue
     out.push(c.start, c.start + c.duration)
+  }
+  for (const m of st.project.markers ?? []) {
+    out.push(m.time)
   }
   return out
 }
@@ -113,6 +123,31 @@ function snapTo(value: number, targets: number[], threshold: number): number {
     }
   }
   return best
+}
+
+function ClipFilmstrip({ asset }: { asset: Asset }) {
+  const [frames, setFrames] = useState<string[] | null>(() => getCachedFilmstrip(asset.id))
+  useEffect(() => {
+    if (frames) return
+    let alive = true
+    void requestFilmstrip(asset.id, asset.proxyUrl || asset.url, asset.duration).then((res) => {
+      if (alive && res.length) setFrames(res)
+    })
+    return () => {
+      alive = false
+    }
+  }, [asset.id, asset.proxyUrl, asset.url, asset.duration, frames])
+
+  if (!frames || !frames.length) {
+    return asset.thumbnail ? <div className="clip-thumb" style={{ backgroundImage: `url(${asset.thumbnail})` }} /> : null
+  }
+  return (
+    <div className="clip-filmstrip" aria-hidden>
+      {frames.map((src, i) => (
+        <span key={i} style={{ backgroundImage: `url(${src})` }} />
+      ))}
+    </div>
+  )
 }
 
 const ClipBlock = memo(function ClipBlock({
@@ -132,27 +167,49 @@ const ClipBlock = memo(function ClipBlock({
 }) {
   const width = Math.max(2, clip.duration * zoom)
   const thumb = asset?.thumbnail
+  const isAdjustment = clip.type === 'adjustment'
   const fxCount = clip.effects.filter((e) => e.enabled).length
+  const activeCount = fxCount + (clip.filterId !== 'none' ? 1 : 0) + (clip.lutId ? 1 : 0)
+  const displayName = isAdjustment
+    ? activeCount > 0
+      ? `${clip.name} · ${activeCount} efekt`
+      : clip.name
+    : clip.type === 'text'
+      ? clip.text?.content || clip.name
+      : clip.name
   return (
     <div
-      className={`clip ${clip.type} ${selected ? 'selected' : ''}`}
+      className={`clip ${clip.type}${isAdjustment ? ' clip-adjustment' : ''} ${selected ? 'selected' : ''}`}
       data-clip-id={clip.id}
       style={{ left: clip.start * zoom, width }}
       onPointerDown={(e) => onDown(e, clip, 'move')}
       onContextMenu={(e) => onContext(e, clip)}
-      title={`${clip.name}${fxCount ? ` · ${fxCount} efekt` : ''}`}
+      title={isAdjustment ? displayName : `${clip.name}${fxCount ? ` · ${fxCount} efekt` : ''}`}
     >
-      {thumb && clip.type !== 'text' ? (
+      {clip.type === 'video' && asset && width > 90 ? (
+        <ClipFilmstrip asset={asset} />
+      ) : thumb && clip.type !== 'text' && !isAdjustment ? (
         <div className="clip-thumb" style={{ backgroundImage: `url(${thumb})` }} />
       ) : null}
       {clip.type === 'audio' && asset ? <ClipWaveform assetId={asset.id} /> : null}
       <div className="clip-label">
-        {clip.type === 'text' ? <Type size={11} /> : clip.type === 'audio' ? <Music size={11} /> : <Film size={11} />}
-        <span>{clip.type === 'text' ? clip.text?.content || clip.name : clip.name}</span>
+        {clip.type === 'text' ? (
+          <Type size={11} />
+        ) : clip.type === 'audio' ? (
+          <Music size={11} />
+        ) : isAdjustment ? (
+          <Layers size={11} />
+        ) : (
+          <Film size={11} />
+        )}
+        <span>{displayName}</span>
       </div>
       {width > 76 ? <span className="clip-dur">{formatTime(clip.duration)}</span> : null}
-      {clip.filterId !== 'none' || fxCount > 0 ? <span className="clip-badge">fx{fxCount ? ` ${fxCount}` : ''}</span> : null}
+      {!isAdjustment && (clip.filterId !== 'none' || fxCount > 0) ? (
+        <span className="clip-badge">fx{fxCount ? ` ${fxCount}` : ''}</span>
+      ) : null}
       {clip.speed !== 1 ? <span className="clip-badge speed">{clip.speed}x</span> : null}
+      {clip.groupId ? <span className="clip-group-dot" title="Gruplu klip (Ctrl+Shift+G ile çöz)" /> : null}
       {clip.transitionIn.kind !== 'none' ? <span className="clip-transition in" title="Giriş geçişi" /> : null}
       {clip.transitionOut.kind !== 'none' ? <span className="clip-transition out" title="Çıkış geçişi" /> : null}
       <div
@@ -180,14 +237,44 @@ function TrackHead({ track }: { track: Track }) {
       <span className="track-name">{track.name}</span>
       <div className="track-actions">
         {track.type !== 'text' ? (
-          <button
-            type="button"
-            className={track.muted ? 'on' : ''}
-            title={track.muted ? 'Sesi aç' : 'Sesi kapat'}
-            onClick={() => setTrack(track.id, { muted: !track.muted })}
-          >
-            {track.muted ? <VolumeX size={12} /> : <Volume2 size={12} />}
-          </button>
+          <>
+            <button
+              type="button"
+              className={`track-solo-btn ${track.solo ? 'on' : ''}`}
+              title={track.solo ? 'Solo kapalı' : 'Solo (yalnız bu kanal)'}
+              onClick={() => setTrack(track.id, { solo: !track.solo })}
+            >
+              S
+            </button>
+            {track.type === 'audio' ? (
+              <button
+                type="button"
+                className={`track-duck-btn ${track.ducking ? 'on' : ''}`}
+                title="Auto-Duck (konuşma varken bu kanalı otomatik kıs)"
+                onClick={() => setTrack(track.id, { ducking: !track.ducking })}
+              >
+                D
+              </button>
+            ) : null}
+            <input
+              type="range"
+              className="track-gain-slider"
+              min={0}
+              max={1.5}
+              step={0.05}
+              value={track.gain ?? 1}
+              title={`Kanal sesi: ${Math.round((track.gain ?? 1) * 100)}%`}
+              onChange={(e) => setTrack(track.id, { gain: parseFloat(e.target.value) })}
+            />
+            <button
+              type="button"
+              className={track.muted ? 'on' : ''}
+              title={track.muted ? 'Sesi aç' : 'Sesi kapat'}
+              onClick={() => setTrack(track.id, { muted: !track.muted })}
+            >
+              {track.muted ? <VolumeX size={12} /> : <Volume2 size={12} />}
+            </button>
+          </>
         ) : null}
         {track.type !== 'audio' ? (
           <button
@@ -231,9 +318,38 @@ export function Timeline() {
   const [marquee, setMarquee] = useState<{ left: number; top: number; width: number; height: number } | null>(null)
   const [snapLine, setSnapLine] = useState<number | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; clipId: string } | null>(null)
+  const [editingSeqId, setEditingSeqId] = useState<string | null>(null)
+  const [editingSeqName, setEditingSeqName] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
   const playheadRef = useRef<HTMLDivElement>(null)
   const playheadTimeRef = useRef<HTMLSpanElement>(null)
+  const [viewSpan, setViewSpan] = useState<{ left: number; right: number }>({ left: 0, right: 2400 })
+
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    let raf = 0
+    const sync = () => {
+      raf = 0
+      const left = el.scrollLeft
+      const right = left + (el.clientWidth || 1600)
+      setViewSpan((prev) =>
+        Math.abs(prev.left - left) < 40 && Math.abs(prev.right - right) < 40 ? prev : { left, right },
+      )
+    }
+    const onScrollOrResize = () => {
+      if (!raf) raf = requestAnimationFrame(sync)
+    }
+    sync()
+    el.addEventListener('scroll', onScrollOrResize, { passive: true })
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onScrollOrResize) : null
+    ro?.observe(el)
+    return () => {
+      if (raf) cancelAnimationFrame(raf)
+      el.removeEventListener('scroll', onScrollOrResize)
+      ro?.disconnect()
+    }
+  }, [])
 
   useEffect(() => {
     if (!menu) return
@@ -276,17 +392,17 @@ export function Timeline() {
   }, [contentW, tickStep, zoom])
 
   useEffect(() => {
-    const apply = () => {
+    const applyTime = (t: number, autoScroll: boolean) => {
       const st = useEditor.getState()
       if (playheadRef.current) {
-        playheadRef.current.style.transform = `translateX(${st.playhead * st.zoom}px)`
+        playheadRef.current.style.transform = `translateX(${t * st.zoom}px)`
       }
       if (playheadTimeRef.current) {
-        playheadTimeRef.current.textContent = formatTime(st.playhead, true, st.project.fps)
+        playheadTimeRef.current.textContent = formatTime(t, true, st.project.fps)
       }
       const el = scrollRef.current
-      if (el && st.playing) {
-        const x = st.playhead * st.zoom
+      if (el && autoScroll) {
+        const x = t * st.zoom
         const left = el.scrollLeft
         const right = left + el.clientWidth
         if (x < left + 24 || x > right - 80) {
@@ -294,8 +410,21 @@ export function Timeline() {
         }
       }
     }
-    apply()
-    return useEditor.subscribe(apply)
+    const applyStore = () => {
+      const st = useEditor.getState()
+      const t = st.playing ? getLiveTime() : st.playhead
+      applyTime(t, st.playing)
+    }
+    applyStore()
+    const unsubStore = useEditor.subscribe(applyStore)
+    const unsubLive = onLiveTime((t) => {
+      const st = useEditor.getState()
+      applyTime(t, st.playing)
+    })
+    return () => {
+      unsubStore()
+      unsubLive()
+    }
   }, [])
 
   useEffect(() => {
@@ -374,11 +503,18 @@ export function Timeline() {
     }
     const targets = collectSnapTargets(groupIds)
     const snapEnabled = st.snap
+    const activeTool = st.tool
 
     const onMove = (ev: PointerEvent) => {
       const state = useEditor.getState()
       const dx = (ev.clientX - startX) / zoomNow
       const threshold = 9 / zoomNow
+
+      if (mode === 'move' && activeTool === 'slip' && (clip.type === 'video' || clip.type === 'audio')) {
+        setSnapLine(null)
+        state.slipClip(clip.id, orig.inPoint - dx * (clip.speed || 1), false)
+        return
+      }
 
       if (mode === 'move') {
         let newStart = Math.max(0, orig.start + dx)
@@ -428,6 +564,10 @@ export function Timeline() {
           const snapped = snapTo(orig.start + delta, targets, threshold)
           delta = clamp(snapped - orig.start, minDelta, maxDelta)
         }
+        if (activeTool === 'ripple') {
+          state.rippleTrimClip(clip.id, 'left', orig.start + delta, false)
+          return
+        }
         state.updateClip(
           clip.id,
           {
@@ -448,6 +588,10 @@ export function Timeline() {
       if (snapEnabled) {
         const snapped = snapTo(orig.start + dur, targets, threshold)
         dur = clamp(snapped - orig.start, 0.1, maxDur)
+      }
+      if (activeTool === 'ripple') {
+        state.rippleTrimClip(clip.id, 'right', orig.start + dur, false)
+        return
       }
       state.updateClip(clip.id, { duration: dur }, false)
     }
@@ -579,8 +723,93 @@ export function Timeline() {
     el.scrollLeft = 0
   }
 
+  const sequences = project.sequences && project.sequences.length
+    ? project.sequences
+    : [{ id: project.activeSequenceId || 'seq_1', name: 'Sekans 1' }]
+  const activeSeqId = project.activeSequenceId || sequences[0]?.id
+
   return (
-    <div className={`timeline ${tool === 'razor' ? 'razor-mode' : ''}`}>
+    <div
+      data-panel="timeline"
+      className={`timeline ${tool === 'razor' ? 'razor-mode' : ''} ${tool === 'slip' ? 'slip-mode' : ''}`}
+    >
+      <div className="seq-bar">
+        <div className="seq-tabs">
+          {sequences.map((seq) => {
+            const active = seq.id === activeSeqId
+            const editing = editingSeqId === seq.id
+            return (
+              <div key={seq.id} className={`seq-tab ${active ? 'active' : ''}`}>
+                {editing ? (
+                  <input
+                    className="seq-rename-input"
+                    value={editingSeqName}
+                    autoFocus
+                    onChange={(e) => setEditingSeqName(e.target.value)}
+                    onBlur={() => {
+                      useEditor.getState().renameSequence(seq.id, editingSeqName)
+                      setEditingSeqId(null)
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        useEditor.getState().renameSequence(seq.id, editingSeqName)
+                        setEditingSeqId(null)
+                      } else if (e.key === 'Escape') {
+                        setEditingSeqId(null)
+                      }
+                    }}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    className="seq-tab-btn"
+                    onClick={() => useEditor.getState().switchSequence(seq.id)}
+                    onDoubleClick={() => {
+                      setEditingSeqId(seq.id)
+                      setEditingSeqName(seq.name)
+                    }}
+                    title="Sekansa geç · Yeniden adlandırmak için çift tıkla"
+                  >
+                    {seq.name}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="seq-tab-act"
+                  title="Sekansı çoğalt"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    useEditor.getState().duplicateSequence(seq.id)
+                  }}
+                >
+                  <Copy size={10} />
+                </button>
+                {sequences.length > 1 ? (
+                  <button
+                    type="button"
+                    className="seq-tab-act danger"
+                    title="Sekansı sil"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      useEditor.getState().deleteSequence(seq.id)
+                    }}
+                  >
+                    ×
+                  </button>
+                ) : null}
+              </div>
+            )
+          })}
+        </div>
+        <button
+          type="button"
+          className="seq-add-btn"
+          onClick={() => useEditor.getState().addSequence()}
+          title="Yeni sekans oluştur"
+        >
+          <Plus size={12} /> Yeni Sekans
+        </button>
+      </div>
       <div className="tl-toolbar">
         <div className="tl-tools">
           <div className="tool-switch">
@@ -600,7 +829,60 @@ export function Timeline() {
             >
               <Crosshair size={15} />
             </button>
+            <button
+              type="button"
+              className={tool === 'ripple' ? 'active' : ''}
+              title="Ripple kırpma aracı (B) — kırparken boşluğu kapatır"
+              onClick={() => useEditor.getState().setTool('ripple')}
+            >
+              <ArrowLeftRight size={15} />
+            </button>
+            <button
+              type="button"
+              className={tool === 'slip' ? 'active' : ''}
+              title="Slip aracı (Y) — klip yerini koruyarak iç kareleri kaydırır"
+              onClick={() => useEditor.getState().setTool('slip')}
+            >
+              <MoveHorizontal size={15} />
+            </button>
           </div>
+          <span className="tl-sep" />
+          <IconButton
+            label="Giriş (I)"
+            title="Giriş noktası işaretle (I)"
+            active={project.inPoint !== null && project.inPoint !== undefined}
+            onClick={() => {
+              const st = useEditor.getState()
+              st.setInPoint(st.playing ? getLiveTime() : st.playhead)
+            }}
+          >
+            <span className="io-key">I</span>
+          </IconButton>
+          <IconButton
+            label="Çıkış (O)"
+            title="Çıkış noktası işaretle (O)"
+            active={project.outPoint !== null && project.outPoint !== undefined}
+            onClick={() => {
+              const st = useEditor.getState()
+              st.setOutPoint(st.playing ? getLiveTime() : st.playhead)
+            }}
+          >
+            <span className="io-key">O</span>
+          </IconButton>
+          <IconButton
+            label="İşaretçi (M)"
+            title="Zaman işaretçisi ekle (M)"
+            onClick={() => useEditor.getState().addMarker()}
+          >
+            <Bookmark size={14} />
+          </IconButton>
+          <IconButton
+            label="Ritim İşaretle"
+            title="Beat Sync — seçili sesteki ritimleri otomatik işaretle"
+            onClick={() => void useEditor.getState().detectBeatsForSelected()}
+          >
+            <Activity size={14} />
+          </IconButton>
           <span className="tl-sep" />
           <IconButton label="Geri al" title="Geri al (Ctrl+Z)" onClick={() => useEditor.getState().undo()}>
             <Undo2 size={15} />
@@ -651,6 +933,13 @@ export function Timeline() {
             onClick={() => useEditor.getState().addTextClip()}
           >
             <Type size={15} />
+          </IconButton>
+          <IconButton
+            label="Ayar Katmanı"
+            title="Ayar Katmanı"
+            onClick={() => useEditor.getState().addAdjustmentClip()}
+          >
+            <Layers size={14} />
           </IconButton>
           <span className="tl-sep" />
           <div className="add-track-wrap">
@@ -710,6 +999,14 @@ export function Timeline() {
               <>
                 <Crosshair size={12} /> Jilet: klip üzerine tıkla
               </>
+            ) : tool === 'ripple' ? (
+              <>
+                <ArrowLeftRight size={12} /> Ripple: kenardan kırp (otomatik kaydır)
+              </>
+            ) : tool === 'slip' ? (
+              <>
+                <MoveHorizontal size={12} /> Slip: klibin iç karelerini kaydır
+              </>
             ) : (
               <>
                 <MousePointer2 size={12} /> Seçim
@@ -749,10 +1046,53 @@ export function Timeline() {
         <div className="tl-scroll" ref={scrollRef}>
           <div className="tl-content" style={{ width: contentW }}>
             <div className="tl-ruler" onPointerDown={onRulerPointerDown}>
-              {ticks.map((t) => (
-                <div key={t} className="tick" style={{ left: t * zoom }}>
-                  <span>{formatTime(t)}</span>
-                </div>
+              {typeof project.inPoint === 'number' || typeof project.outPoint === 'number' ? (
+                <div
+                  className="tl-inout-range"
+                  style={{
+                    left: (project.inPoint ?? 0) * zoom,
+                    width: Math.max(
+                      4,
+                      ((project.outPoint ?? Math.max(duration, (project.inPoint ?? 0) + 1)) -
+                        (project.inPoint ?? 0)) *
+                        zoom,
+                    ),
+                  }}
+                  title="Giriş / Çıkış Çalışma Alanı (Alt+X ile temizle)"
+                />
+              ) : null}
+              {ticks
+                .filter((t) => t * zoom >= viewSpan.left - 120 && t * zoom <= viewSpan.right + 120)
+                .map((t) => (
+                  <div key={t} className="tick" style={{ left: t * zoom }}>
+                    <span>{formatTime(t)}</span>
+                  </div>
+                ))}
+              {(project.markers ?? []).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  className="tl-marker"
+                  style={{ left: m.time * zoom, '--marker-color': m.color } as React.CSSProperties}
+                  title={`${m.label} (${formatTime(m.time)}) — gitmek için tıkla, silmek için sağ tıkla`}
+                  onPointerDown={(ev) => {
+                    ev.stopPropagation()
+                    if (ev.button === 2) {
+                      useEditor.getState().removeMarker(m.id)
+                    } else {
+                      useEditor.getState().setPlayhead(m.time)
+                    }
+                  }}
+                  onDoubleClick={(ev) => {
+                    ev.stopPropagation()
+                    useEditor.getState().removeMarker(m.id)
+                  }}
+                  onContextMenu={(ev) => {
+                    ev.preventDefault()
+                    ev.stopPropagation()
+                    useEditor.getState().removeMarker(m.id)
+                  }}
+                />
               ))}
             </div>
 
@@ -773,7 +1113,14 @@ export function Timeline() {
                   }}
                   onDrop={(e) => onDropLane(e, track)}
                 >
-                  {(clipsByTrack.get(track.id) ?? []).map((clip) => (
+                  {(clipsByTrack.get(track.id) ?? [])
+                    .filter((clip) => {
+                      if (selectedSet.has(clip.id)) return true
+                      const cLeft = clip.start * zoom
+                      const cRight = cLeft + clip.duration * zoom
+                      return cRight >= viewSpan.left - 300 && cLeft <= viewSpan.right + 300
+                    })
+                    .map((clip) => (
                     <ClipBlock
                       key={clip.id}
                       clip={clip}
@@ -854,6 +1201,26 @@ export function Timeline() {
             <ClipboardPaste size={14} /> Yapıştır
           </button>
           <span className="clip-menu-sep" />
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              useEditor.getState().groupSelected()
+              setMenu(null)
+            }}
+          >
+            <Layers size={14} /> Grupla (Ctrl+G)
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              useEditor.getState().ungroupSelected()
+              setMenu(null)
+            }}
+          >
+            <Layers size={14} /> Grubu Çöz
+          </button>
           <button
             type="button"
             role="menuitem"
