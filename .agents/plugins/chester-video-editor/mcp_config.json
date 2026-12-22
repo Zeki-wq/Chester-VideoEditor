@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "chester": {
+      "command": "npx",
+      "args": ["-y", "github:Zeki-wq/Chester-mcp-a-agent"]
+    }
+  }
+}
