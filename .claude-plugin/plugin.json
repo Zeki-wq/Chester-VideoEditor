@@ -1,0 +1,15 @@
+{
+  "name": "chester-video-editor",
+  "version": "3.2.0",
+  "description": "Chester Video Editör MCP köprüsü, video kurgu skill'i ve ajan kuralları (Claude Code, Codex, Antigravity uyumlu).",
+  "author": {
+    "name": "Zeki-wq",
+    "url": "https://github.com/Zeki-wq"
+  },
+  "homepage": "https://github.com/Zeki-wq/Chester-VideoEditor",
+  "repository": "https://github.com/Zeki-wq/Chester-mcp-a-agent",
+  "license": "MIT",
+  "keywords": ["video-editor", "mcp", "chester", "ffmpeg", "timeline"],
+  "skills": "./skills",
+  "mcpServers": "./.mcp.json"
+}
