@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { useEditor } from '../store'
 import {
+  DEFAULT_WATERMARK,
   projectDuration,
   type ClipAdjust,
   type ColorGrade,
@@ -8,8 +9,10 @@ import {
   type TextAnimation,
   type TextProps,
   type TransitionKind,
+  type WatermarkPosition,
 } from '../types'
 import { bridge } from './media'
+import { formatYouTubeChapters } from './brandKit'
 import { baseName } from './recents'
 import { EFFECTS } from './effects'
 import { TRANSITIONS } from './transitions'
@@ -227,21 +230,23 @@ async function dispatchAiCommand(method: string, params: Record<string, unknown>
     }
 
     case 'set_project_settings': {
-      const patch: Partial<{ name: string; width: number; height: number; fps: number; masterVolume: number }> = {}
+      const patch: Partial<{ name: string; width: number; height: number; fps: number; masterVolume: number; blurBackground: boolean }> = {}
       const name = optStr(params.name)
       const width = optNum(params.width)
       const height = optNum(params.height)
       const fps = optNum(params.fps)
       const masterVolume = optNum(params.masterVolume)
+      const blurBackground = optBool(params.blurBackground)
       if (name !== undefined) patch.name = name
-      if (width !== undefined) patch.width = clamp(Math.round(width), 320, 3840)
-      if (height !== undefined) patch.height = clamp(Math.round(height), 320, 3840)
+      if (width !== undefined) patch.width = clamp(Math.round(width), 320, 7680)
+      if (height !== undefined) patch.height = clamp(Math.round(height), 320, 4320)
       if (fps !== undefined) patch.fps = clamp(Math.round(fps), 15, 60)
       if (masterVolume !== undefined) patch.masterVolume = clamp(masterVolume, 0, 2)
+      if (blurBackground !== undefined) patch.blurBackground = blurBackground
       if (!Object.keys(patch).length) throw new Error('Güncellenecek en az bir proje ayarı gerekli')
       st.setProjectSettings(patch)
       const p = useEditor.getState().project
-      return { name: p.name, width: p.width, height: p.height, fps: p.fps, masterVolume: p.masterVolume }
+      return { name: p.name, width: p.width, height: p.height, fps: p.fps, masterVolume: p.masterVolume, blurBackground: !!p.blurBackground }
     }
 
     case 'add_clip': {
@@ -691,6 +696,84 @@ async function dispatchAiCommand(method: string, params: Record<string, unknown>
       )
       useEditor.getState().notify('AI dışa aktarması tamamlandı')
       return { path: outputPath, size: res.size, frames: res.frames }
+    }
+
+    case 'detach_audio': {
+      const clipId = optStr(params.clipId) ?? st.selected[0] ?? st.project.clips.find((c) => c.type === 'video')?.id
+      if (!clipId) throw new Error('Ses ayrılacak video klibi bulunamadı')
+      st.detachAudio(clipId)
+      return { detached: true, clipId, clipCount: useEditor.getState().project.clips.length }
+    }
+
+    case 'apply_jl_cut': {
+      const clipId = optStr(params.clipId) ?? st.selected[0] ?? st.project.clips.find((c) => c.type === 'video')?.id
+      if (!clipId) throw new Error('J/L-Cut uygulanacak klip bulunamadı')
+      const kind = params.kind === 'l' ? 'l' : 'j'
+      const offset = optNum(params.offset) ?? 0.5
+      st.applyJLCut(clipId, kind, offset)
+      return { ok: true, clipId, kind, offset }
+    }
+
+    case 'freeze_frame': {
+      const duration = optNum(params.duration) ?? 2
+      const ok = await st.freezeFrameAtPlayhead(duration)
+      return { ok, duration }
+    }
+
+    case 'detect_scenes': {
+      const clipId = optStr(params.clipId)
+      if (clipId) st.setSelection([clipId])
+      const mode = params.mode === 'markers' ? 'markers' : 'split'
+      const count = await useEditor.getState().detectScenesForSelected(mode)
+      return { scenesDetected: count, mode }
+    }
+
+    case 'set_watermark': {
+      const cur = st.project.watermark ?? DEFAULT_WATERMARK
+      const pos = optStr(params.position)
+      const validPos: WatermarkPosition[] = ['tl', 'tr', 'bl', 'br', 'center']
+      const next = {
+        ...cur,
+        ...(optBool(params.enabled) !== undefined ? { enabled: !!params.enabled } : { enabled: true }),
+        ...(optStr(params.text) !== undefined ? { text: optStr(params.text)!, kind: 'text' as const } : {}),
+        ...(pos && validPos.includes(pos as WatermarkPosition) ? { position: pos as WatermarkPosition } : {}),
+        ...(optNum(params.opacity) !== undefined ? { opacity: clamp(optNum(params.opacity)!, 0.05, 1) } : {}),
+        ...(optNum(params.scale) !== undefined ? { scale: clamp(optNum(params.scale)!, 0.3, 3) } : {}),
+        ...(optStr(params.color) !== undefined ? { color: optStr(params.color)! } : {}),
+        ...(optBool(params.tiled) !== undefined ? { tiled: !!params.tiled } : {}),
+      }
+      st.setProjectSettings({ watermark: next })
+      return { watermark: next }
+    }
+
+    case 'set_blur_background': {
+      const enabled = params.enabled !== false
+      st.setProjectSettings({ blurBackground: enabled })
+      return { blurBackground: enabled }
+    }
+
+    case 'apply_brand_kit': {
+      const includeLowerThird = params.includeLowerThird === true
+      st.applyBrandKitToProject(includeLowerThird)
+      return { applied: true, includeLowerThird }
+    }
+
+    case 'add_privacy_blur': {
+      const clipId = optStr(params.clipId) ?? st.selected[0] ?? st.project.clips.find((c) => c.type === 'video' || c.type === 'image')?.id
+      if (!clipId) throw new Error('Sansür eklenecek görsel/video klip bulunamadı')
+      st.addPrivacyBox(clipId, {
+        x: optNum(params.x),
+        y: optNum(params.y),
+        width: optNum(params.width),
+        height: optNum(params.height),
+        amount: optNum(params.amount),
+      })
+      return { ok: true, clipId }
+    }
+
+    case 'get_youtube_chapters': {
+      const text = formatYouTubeChapters(st.project.markers ?? [])
+      return { count: (st.project.markers ?? []).length, chapters: text }
     }
 
     default:

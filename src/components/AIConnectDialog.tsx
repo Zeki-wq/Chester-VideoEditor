@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, Copy, Power, ShieldCheck, Sparkles } from 'lucide-react'
+import { Check, CheckCircle2, Copy, Power, ShieldCheck, Sparkles, Wand2, Zap } from 'lucide-react'
 import { create } from 'zustand'
 import { Modal } from './ui'
 import { bridge } from '../lib/media'
@@ -14,6 +14,11 @@ export interface AiBridgeInfo {
   url: string
   bridgePath: string
   mcpScriptPath: string
+  nodeAvailable?: boolean
+  spawnCommand?: string
+  spawnArgs?: string[]
+  spawnEnv?: Record<string, string>
+  installedClients?: Record<string, boolean>
 }
 
 interface AiBridgeUIStore {
@@ -56,10 +61,19 @@ export const useAiBridgeUI = create<AiBridgeUIStore>((set, get) => ({
   },
 }))
 
-type ClientTab = 'claude-desktop' | 'claude-code' | 'codex' | 'antigravity' | 'opencode'
-type SourceMode = 'github' | 'local'
+type ClientTab = 'claude-desktop' | 'claude-code' | 'cursor' | 'windsurf' | 'codex' | 'antigravity' | 'opencode'
+type SourceMode = 'local' | 'github'
+type AiProviderKind = 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'local'
 
 const GITHUB_MCP_SPEC = 'github:Zeki-wq/Chester-mcp-a-agent'
+
+const PROVIDER_PLACEHOLDERS: Record<AiProviderKind, { model: string; baseUrl: string; keyHint: string }> = {
+  openai: { model: 'gpt-4.1-mini', baseUrl: 'https://api.openai.com/v1', keyHint: 'sk-...' },
+  anthropic: { model: 'claude-3-5-haiku-latest', baseUrl: 'https://api.anthropic.com', keyHint: 'sk-ant-...' },
+  gemini: { model: 'gemini-2.5-flash', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', keyHint: 'AIza...' },
+  openrouter: { model: 'openai/gpt-4.1-mini', baseUrl: 'https://openrouter.ai/api/v1', keyHint: 'sk-or-...' },
+  local: { model: 'llama3.2', baseUrl: 'http://localhost:11434/v1', keyHint: 'Opsiyonel' },
+}
 
 export function AIConnectDialog() {
   const open = useAiBridgeUI((s) => s.open)
@@ -71,18 +85,21 @@ export function AIConnectDialog() {
   const refresh = useAiBridgeUI((s) => s.refresh)
 
   const [tab, setTab] = useState<ClientTab>('claude-desktop')
-  const [sourceMode, setSourceMode] = useState<SourceMode>('github')
+  const [sourceMode, setSourceMode] = useState<SourceMode>('local')
   const [copied, setCopied] = useState(false)
-  const [provider, setProvider] = useState<'openai' | 'anthropic' | 'local'>('openai')
+  const [installingClient, setInstallingClient] = useState<string>('')
+  const [bridgeTestMsg, setBridgeTestMsg] = useState('')
+  const [provider, setProvider] = useState<AiProviderKind>('gemini')
   const [model, setModel] = useState('')
   const [baseUrl, setBaseUrl] = useState('')
   const [apiKey, setApiKey] = useState('')
   const [hasApiKey, setHasApiKey] = useState(false)
   const [savingProvider, setSavingProvider] = useState(false)
+  const [testingProvider, setTestingProvider] = useState(false)
   const [providerMessage, setProviderMessage] = useState('')
   const [chatInput, setChatInput] = useState('')
   const [chatBusy, setChatBusy] = useState(false)
-  const [panelMode, setPanelMode] = useState<'assistant' | 'connections'>('assistant')
+  const [panelMode, setPanelMode] = useState<'connections' | 'assistant'>('connections')
   const [chatMessages, setChatMessages] = useState<Array<{ role: 'user' | 'assistant'; content: string; command?: { method: string; params: Record<string, unknown> } }>>([])
 
   useEffect(() => {
@@ -116,6 +133,48 @@ export function AIConnectDialog() {
     }
   }
 
+  const testProvider = async () => {
+    if (!bridge?.aiProviderTest || testingProvider) return
+    setTestingProvider(true)
+    setProviderMessage('')
+    try {
+      const res = await bridge.aiProviderTest()
+      setProviderMessage(`Bağlantı başarılı (${res.provider} / ${res.model} · ${res.latencyMs} ms)`)
+    } catch (err) {
+      setProviderMessage(err instanceof Error ? `Test başarısız: ${err.message}` : 'Test başarısız')
+    } finally {
+      setTestingProvider(false)
+    }
+  }
+
+  const testBridge = async () => {
+    if (!bridge?.aiTestBridge) return
+    setBridgeTestMsg('Test ediliyor…')
+    try {
+      const res = await bridge.aiTestBridge()
+      setBridgeTestMsg(`Köprü sağlıklı · ${res.latencyMs} ms · Proje: ${res.projectName} (${res.clipCount} klip)`)
+      await refresh()
+    } catch (err) {
+      setBridgeTestMsg(err instanceof Error ? `Hata: ${err.message}` : 'Köprü testi başarısız')
+    }
+  }
+
+  const installClient = async (target: string) => {
+    if (!bridge?.aiInstallClient || installingClient) return
+    setInstallingClient(target)
+    setBridgeTestMsg('')
+    try {
+      const res = await bridge.aiInstallClient(target)
+      if (res?.info) useAiBridgeUI.setState({ info: res.info })
+      const names = res?.updated?.map((u) => u.client).join(', ') || target
+      setBridgeTestMsg(`Kuruldu (${names}) — AI uygulamasını yeniden başlatınca "chester" araçları hazır olur.`)
+    } catch (err) {
+      setBridgeTestMsg(err instanceof Error ? `Kurulum hatası: ${err.message}` : 'Kurulum başarısız')
+    } finally {
+      setInstallingClient('')
+    }
+  }
+
   const sendChat = async () => {
     if (!bridge?.aiProviderChat || !chatInput.trim() || chatBusy) return
     const content = chatInput.trim()
@@ -145,7 +204,7 @@ export function AIConnectDialog() {
           {
             role: 'system',
             content:
-              `Sen Chester video editörünün yardımcı asistanısın. Türkçe yanıt ver. Her zaman yalnızca geçerli JSON döndür: {"message":"kısa Türkçe açıklama","command":null} veya {"message":"...","command":{"method":"mevcut_komut","params":{}}}. Komut gerekiyorsa mevcut Chester komutlarından birini seç: get_project_state, list_assets, save_project, list_sequences, create_sequence, switch_sequence, set_project_settings, trim_clip, split_clip, move_clip, duplicate_clips, delete_clip, set_playhead, set_in_out, update_clip_transform, set_speed, set_transition, add_effect, remove_effect, apply_color_grade, add_text, update_text, add_graphic_template, add_marker, remove_marker, set_track_mixer, detect_beats, normalize_loudness, auto_reframe_vertical, undo, redo. Seçili klipler için selectedClipIds listesini kullan. Emin değilsen command null döndür. Mevcut proje bağlamı: ${JSON.stringify(projectContext)}`,
+              `Sen Chester video editörünün yardımcı asistanısın. Türkçe yanıt ver. Her zaman yalnızca geçerli JSON döndür: {"message":"kısa Türkçe açıklama","command":null} veya {"message":"...","command":{"method":"mevcut_komut","params":{}}}. Komut gerekiyorsa mevcut Chester komutlarından birini seç: get_project_state, list_assets, save_project, list_sequences, create_sequence, switch_sequence, set_project_settings, set_watermark, set_blur_background, apply_brand_kit, trim_clip, split_clip, move_clip, duplicate_clips, delete_clip, detach_audio, apply_jl_cut, freeze_frame, detect_scenes, set_playhead, set_in_out, update_clip_transform, set_speed, set_transition, add_effect, remove_effect, add_privacy_blur, apply_color_grade, add_text, update_text, add_graphic_template, add_marker, remove_marker, get_youtube_chapters, set_track_mixer, detect_beats, normalize_loudness, auto_reframe_vertical, undo, redo. Seçili klipler için selectedClipIds listesini kullan. Emin değilsen command null döndür. Mevcut proje bağlamı: ${JSON.stringify(projectContext)}`,
           },
           ...next,
         ],
@@ -175,66 +234,69 @@ export function AIConnectDialog() {
   const resolvedScriptPath = info?.mcpScriptPath || devMcpPath
   const scriptPath = resolvedScriptPath || 'C:\\...\\Chester\\mcp\\chester-mcp.mjs'
   const isWin = (bridge?.platform ?? (navigator.userAgent.includes('Windows') ? 'win32' : 'linux')) === 'win32'
-  const mcpCmd = sourceMode === 'github' ? (isWin ? 'cmd' : 'npx') : 'node'
+  const mcpCmd = sourceMode === 'github' ? (isWin ? 'cmd' : 'npx') : info?.spawnCommand || 'node'
   const mcpArgs =
     sourceMode === 'github'
       ? isWin
         ? ['/c', 'npx', '-y', GITHUB_MCP_SPEC]
         : ['-y', GITHUB_MCP_SPEC]
-      : [scriptPath]
+      : info?.spawnArgs?.length
+        ? info.spawnArgs
+        : [scriptPath]
+  const mcpEnv = sourceMode === 'local' && info?.spawnEnv ? info.spawnEnv : undefined
   const cliCmd =
     sourceMode === 'github'
       ? isWin
         ? `cmd /c npx -y ${GITHUB_MCP_SPEC}`
         : `npx -y ${GITHUB_MCP_SPEC}`
-      : `node "${scriptPath}"`
+      : `"${mcpCmd}" "${mcpArgs[0] || scriptPath}"`
 
-  const snippets: Record<ClientTab, { title: string; hint: string; code: string }> = {
+  const serverObj = {
+    command: mcpCmd,
+    args: mcpArgs,
+    ...(mcpEnv ? { env: mcpEnv } : {}),
+  }
+
+  const snippets: Record<ClientTab, { title: string; hint: string; code: string; autoInstallKey?: string }> = {
     'claude-desktop': {
       title: 'Claude Desktop',
-      hint: '%APPDATA%\\Claude\\claude_desktop_config.json dosyasına ekle ve Claude Desktop’u yeniden başlat:',
-      code: JSON.stringify(
-        {
-          mcpServers: {
-            chester: {
-              command: mcpCmd,
-              args: mcpArgs,
-            },
-          },
-        },
-        null,
-        2,
-      ),
+      autoInstallKey: 'claude-desktop',
+      hint: 'Tek tıkla otomatik kurabilir veya %APPDATA%\\Claude\\claude_desktop_config.json dosyasına ekleyebilirsin:',
+      code: JSON.stringify({ mcpServers: { chester: serverObj } }, null, 2),
+    },
+    cursor: {
+      title: 'Cursor',
+      autoInstallKey: 'cursor',
+      hint: 'Tek tıkla kur veya ~/.cursor/mcp.json dosyasına ekle:',
+      code: JSON.stringify({ mcpServers: { chester: serverObj } }, null, 2),
+    },
+    windsurf: {
+      title: 'Windsurf',
+      autoInstallKey: 'windsurf',
+      hint: 'Tek tıkla kur veya ~/.codeium/windsurf/mcp_config.json dosyasına ekle:',
+      code: JSON.stringify({ mcpServers: { chester: serverObj } }, null, 2),
+    },
+    antigravity: {
+      title: 'Antigravity',
+      autoInstallKey: 'antigravity',
+      hint: 'Tek tıkla kur veya ~/.gemini/antigravity/mcp_config.json dosyasına ekle:',
+      code: JSON.stringify({ mcpServers: { chester: serverObj } }, null, 2),
+    },
+    codex: {
+      title: 'Codex CLI',
+      autoInstallKey: 'codex',
+      hint: 'Tek tıkla kur, terminalden ekle veya ~/.codex/config.toml dosyasına yapıştır:',
+      code: `# Terminal komutu:\ncodex mcp add chester -- ${cliCmd}\n\n# veya ~/.codex/config.toml:\n[mcp_servers.chester]\ncommand = ${JSON.stringify(mcpCmd)}\nargs = ${JSON.stringify(mcpArgs)}${sourceMode === 'github' ? '\nstartup_timeout_sec = 45' : ''}`,
     },
     'claude-code': {
       title: 'Claude Code',
       hint: 'Terminalde tek komutla ekle:',
       code: `claude mcp add --transport stdio chester -- ${cliCmd}`,
     },
-    codex: {
-      title: 'Codex CLI',
-      hint: 'Terminal komutu veya %USERPROFILE%\\.codex\\config.toml dosyasına ekle:',
-      code: `# Terminal komutu:\ncodex mcp add chester -- ${cliCmd}\n\n# veya %USERPROFILE%\\.codex\\config.toml:\n[mcp_servers.chester]\ncommand = ${JSON.stringify(mcpCmd)}\nargs = ${JSON.stringify(mcpArgs)}${sourceMode === 'github' ? '\nstartup_timeout_sec = 45' : ''}`,
-    },
-    antigravity: {
-      title: 'Antigravity',
-      hint: 'Antigravity MCP ayarlarına (mcp_config.json) ekle:',
-      code: JSON.stringify(
-        {
-          mcpServers: {
-            chester: {
-              command: mcpCmd,
-              args: mcpArgs,
-            },
-          },
-        },
-        null,
-        2,
-      ),
-    },
     opencode: {
       title: 'OpenCode',
-      hint: '~/.config/opencode/opencode.json (veya proje içi opencode.json) dosyasına ekle:',
+      autoInstallKey: 'opencode',
+      hint: 'Tek tıkla kur veya ~/.config/opencode/opencode.json dosyasına ekle:',
       code: JSON.stringify(
         {
           $schema: 'https://opencode.ai/config.json',
@@ -242,6 +304,7 @@ export function AIConnectDialog() {
             chester: {
               type: 'local',
               command: [mcpCmd, ...mcpArgs],
+              ...(mcpEnv ? { environment: mcpEnv } : {}),
               enabled: true,
             },
           },
@@ -253,7 +316,8 @@ export function AIConnectDialog() {
   }
 
   const activeSnippet = snippets[tab]
-  const clientSummary = ['Claude Desktop', 'Claude Code', 'Codex CLI', 'Antigravity', 'OpenCode']
+  const clientSummary = Object.values(snippets).map((s) => s.title)
+  const ph = PROVIDER_PLACEHOLDERS[provider]
 
   const copyCode = async () => {
     try {
@@ -264,238 +328,278 @@ export function AIConnectDialog() {
   }
 
   return (
-    <Modal open={open} onClose={() => setOpen(false)} title="AI Stüdyosu — Bağlantılar" width={680}>
+    <Modal open={open} onClose={() => setOpen(false)} title="AI Stüdyosu — MCP Köprüsü ve Asistan" width={720}>
       <div className="ai-dialog">
         <div className="ai-hero">
           <div>
-            <span className="ai-eyebrow">CHESTER AI</span>
-            <h3>Kurgu yardımcını seç ve bağla</h3>
+            <span className="ai-eyebrow">CHESTER AI &amp; MCP v3.2</span>
+            <h3>AI ajanlarını tek tıkla bağla</h3>
             <p>
-              Chester, düzenleme komutlarını aynı güvenli MCP köprüsü üzerinden farklı AI istemcilerine açar.
-              Birini seçebilir veya hepsini aynı anda kullanabilirsin.
+              Sıfır bağımlılıklı yerel MCP köprüsü ile Claude, Cursor, Windsurf, Codex, Antigravity ve OpenCode anında
+              bağlanır (Node.js yoksa bile dahili Electron motorunu kullanır).
             </p>
           </div>
           <div className="ai-client-count">{clientSummary.length} istemci</div>
         </div>
         <div className="ai-mode-tabs" role="tablist" aria-label="AI görünümü">
-          <button type="button" className={panelMode === 'assistant' ? 'active' : ''} onClick={() => setPanelMode('assistant')}>
-            Chester AI
-          </button>
           <button type="button" className={panelMode === 'connections' ? 'active' : ''} onClick={() => setPanelMode('connections')}>
-            Ajan bağlantıları
+            MCP Köprüsü &amp; Ajanlar
+          </button>
+          <button type="button" className={panelMode === 'assistant' ? 'active' : ''} onClick={() => setPanelMode('assistant')}>
+            Dahili AI Asistanı
           </button>
         </div>
         <div className={`ai-status-card ${info?.enabled ? 'on' : ''}`}>
           <div className="ai-status-left">
             <span className={`ai-dot ${info?.enabled ? 'on' : ''}`} />
             <div>
-              <strong>{info?.enabled ? 'AI Köprüsü Etkin' : 'AI Köprüsü Kapalı (Varsayılan)'}</strong>
+              <strong>{info?.enabled ? 'AI Köprüsü Etkin' : 'AI Köprüsü Kapalı'}</strong>
               <span>
                 {info?.enabled
-                  ? `Yerel dinleme: ${info.url} · ${clientSummary.length} istemciye hazır`
-                  : 'Bağlantı yapılandırmalarını kullanmak için yerel köprüyü aç.'}
+                  ? `Yerel dinleme: ${info.url} · ${info.nodeAvailable === false ? 'Dahili Node aktif' : 'Hızlı yerel MCP hazır'}`
+                  : 'MCP istemcilerinin bağlanabilmesi için yerel köprüyü aç.'}
               </span>
             </div>
           </div>
-          <button
-            type="button"
-            className={info?.enabled ? 'btn-ghost' : 'btn-primary'}
-            disabled={busy || !bridge?.aiEnable}
-            onClick={() => void toggle()}
-          >
-            <Power size={14} />
-            {info?.enabled ? 'Köprüyü Kapat' : 'Köprüyü Aç'}
-          </button>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              className="btn-ghost"
+              disabled={busy || !bridge?.aiTestBridge}
+              onClick={() => void testBridge()}
+              title="Köprü bağlantısını ve canlı RPC yanıtını test et"
+            >
+              <Zap size={13} /> Test Et
+            </button>
+            <button
+              type="button"
+              className={info?.enabled ? 'btn-ghost' : 'btn-primary'}
+              disabled={busy || !bridge?.aiEnable}
+              onClick={() => void toggle()}
+            >
+              <Power size={14} />
+              {info?.enabled ? 'Kapat' : 'Köprüyü Aç'}
+            </button>
+          </div>
         </div>
 
+        {bridgeTestMsg ? <div className="ai-security" style={{ marginTop: 6 }}><CheckCircle2 size={15} /><span>{bridgeTestMsg}</span></div> : null}
         {!bridge?.aiEnable ? (
           <div className="ai-warn">
-            AI Köprüsü yalnızca güncel Chester masaüstü (Electron) penceresinde çalışır. Tarayıcıda açtıysan veya
-            güncelleme sonrası uygulamayı yeniden başlatmadıysan <code>npm run app</code> ile masaüstü penceresini aç.
+            AI Köprüsü yalnızca güncel Chester masaüstü (Electron) penceresinde çalışır.
           </div>
         ) : null}
         {bridgeError ? <div className="ai-warn">{bridgeError}</div> : null}
 
-        <div className="ai-security">
-          <ShieldCheck size={16} />
-          <div>
-            <strong>Güvenlik ve Kontrol</strong>
-            <p>
-              Köprü yalnızca bu bilgisayardan (<code>127.0.0.1</code>) rastgele Bearer token ile erişilebilir ve
-              kapatıldığında bağlantı dosyası silinir. Tüm düzenlemeler <code>Ctrl+Z</code> ile geri alınabilir; toplu
-              silme ve dışa aktarma işlemlerinde senden açık onay istenir.
-            </p>
-          </div>
-        </div>
-
-        {panelMode === 'assistant' ? <>
-        <div className="ai-provider-card">
-          <div className="ai-provider-head">
-            <div>
-              <strong>Dahili Chester AI</strong>
-              <span>API anahtarı yalnızca bu bilgisayardaki güvenli depoda tutulur.</span>
+        {panelMode === 'assistant' ? (
+          <>
+            <div className="ai-provider-card">
+              <div className="ai-provider-head">
+                <div>
+                  <strong>Dahili Chester AI Sağlayıcısı</strong>
+                  <span>OpenAI, Claude, Gemini, OpenRouter veya yerel Ollama / LM Studio bağla.</span>
+                </div>
+                <span className={`ai-key-state ${hasApiKey || provider === 'local' ? 'ready' : ''}`}>
+                  {provider === 'local' ? 'Yerel Mod' : hasApiKey ? 'Anahtar kayıtlı' : 'Kurulmadı'}
+                </span>
+              </div>
+              <div className="ai-provider-grid">
+                <label className="select-field">
+                  <span>Sağlayıcı</span>
+                  <select value={provider} onChange={(e) => setProvider(e.target.value as AiProviderKind)}>
+                    <option value="gemini">Google Gemini</option>
+                    <option value="openai">OpenAI</option>
+                    <option value="anthropic">Anthropic Claude</option>
+                    <option value="openrouter">OpenRouter / DeepSeek / Groq</option>
+                    <option value="local">Yerel (Ollama / LM Studio)</option>
+                  </select>
+                </label>
+                <label className="text-field">
+                  <span>Model</span>
+                  <input value={model} onChange={(e) => setModel(e.target.value)} placeholder={ph.model} />
+                </label>
+                <label className="text-field">
+                  <span>API adresi (opsiyonel)</span>
+                  <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder={ph.baseUrl} />
+                </label>
+                <label className="text-field">
+                  <span>API anahtarı {hasApiKey ? '(değiştirmek için)' : ''}</span>
+                  <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={hasApiKey ? '••••••••' : ph.keyHint} />
+                </label>
+              </div>
+              <div className="ai-provider-actions">
+                <button type="button" className="btn-primary" disabled={savingProvider || !bridge?.aiProviderSave} onClick={() => void saveProvider()}>
+                  {savingProvider ? 'Kaydediliyor…' : 'Kaydet'}
+                </button>
+                <button type="button" className="btn-ghost" disabled={testingProvider || !bridge?.aiProviderTest} onClick={() => void testProvider()}>
+                  <Zap size={13} /> {testingProvider ? 'Test ediliyor…' : 'Bağlantıyı Test Et'}
+                </button>
+                {providerMessage ? <span className="ai-provider-message">{providerMessage}</span> : null}
+              </div>
             </div>
-            <span className={`ai-key-state ${hasApiKey ? 'ready' : ''}`}>{hasApiKey ? 'Anahtar kayıtlı' : 'Kurulmadı'}</span>
-          </div>
-          <div className="ai-provider-grid">
-            <label className="select-field">
-              <span>Sağlayıcı</span>
-              <select value={provider} onChange={(e) => setProvider(e.target.value as typeof provider)}>
-                <option value="openai">OpenAI</option>
-                <option value="anthropic">Anthropic Claude</option>
-                <option value="local">Yerel / OpenAI uyumlu</option>
-              </select>
-            </label>
-            <label className="text-field">
-              <span>Model</span>
-              <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Örn. gpt-4.1-mini" />
-            </label>
-            <label className="text-field">
-              <span>API adresi (yerel için)</span>
-              <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="http://localhost:11434/v1" />
-            </label>
-            <label className="text-field">
-              <span>API anahtarı {hasApiKey ? '(değiştirmek için)' : ''}</span>
-              <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={hasApiKey ? '••••••••' : 'sk-...'} />
-            </label>
-          </div>
-          <div className="ai-provider-actions">
-            <button type="button" className="btn-primary" disabled={savingProvider || !bridge?.aiProviderSave} onClick={() => void saveProvider()}>
-              {savingProvider ? 'Kaydediliyor…' : 'Sağlayıcıyı kaydet'}
-            </button>
-            {providerMessage ? <span className="ai-provider-message">{providerMessage}</span> : null}
-          </div>
-        </div>
 
-        <div className="ai-chat-card">
-          <div className="ai-provider-head">
-            <div>
-              <strong>Chester AI sohbeti</strong>
-              <span>Renk, kurgu, ses veya dışa aktarma hakkında yardım al.</span>
+            <div className="ai-chat-card">
+              <div className="ai-provider-head">
+                <div>
+                  <strong>Chester AI sohbeti</strong>
+                  <span>Renk, kurgu, ses, filigran veya dışa aktarma komutları ver.</span>
+                </div>
+                <span className={`ai-key-state ${hasApiKey || provider === 'local' ? 'ready' : ''}`}>
+                  {hasApiKey || provider === 'local' ? 'Hazır' : 'API anahtarı gerekli'}
+                </span>
+              </div>
+              <div className="ai-chat-messages">
+                {!chatMessages.length ? <span className="ai-chat-empty">Örnek: “Sesi videodan ayır, J-Cut uygula ve 9:16 bulanık arka plan aç.”</span> : null}
+                {chatMessages.map((message, index) => (
+                  <div key={`${message.role}-${index}`} className={`ai-chat-message ${message.role}`}>
+                    <div>{message.content}</div>
+                    {message.role === 'assistant' && message.command ? (
+                      <button
+                        type="button"
+                        className="ai-command-apply"
+                        onClick={async () => {
+                          try {
+                            await runAiCommand(message.command!.method, message.command!.params)
+                            setChatMessages((current) => [...current, { role: 'assistant', content: 'Komut uygulandı.' }])
+                          } catch (err) {
+                            setChatMessages((current) => [
+                              ...current,
+                              { role: 'assistant', content: err instanceof Error ? `Komut uygulanamadı: ${err.message}` : 'Komut uygulanamadı.' },
+                            ])
+                          }
+                        }}
+                      >
+                        Uygula: {message.command.method}
+                      </button>
+                    ) : null}
+                  </div>
+                ))}
+                {chatBusy ? <div className="ai-chat-message assistant">Düşünüyor…</div> : null}
+              </div>
+              <div className="ai-chat-compose">
+                <textarea
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                      e.preventDefault()
+                      void sendChat()
+                    }
+                  }}
+                  placeholder="Chester’a ne yapmak istediğini yaz…"
+                  rows={2}
+                />
+                <button type="button" className="btn-primary" disabled={chatBusy || !chatInput.trim() || !bridge?.aiProviderChat} onClick={() => void sendChat()}>
+                  Gönder
+                </button>
+              </div>
+              <span className="ai-chat-hint">Göndermek için Ctrl+Enter · Hızlı komutlar için Ctrl+K</span>
             </div>
-            <span className={`ai-key-state ${hasApiKey || provider === 'local' ? 'ready' : ''}`}>
-              {hasApiKey || provider === 'local' ? 'Hazır' : 'API anahtarı gerekli'}
-            </span>
-          </div>
-          <div className="ai-chat-messages">
-            {!chatMessages.length ? <span className="ai-chat-empty">Örnek: “Bu projeyi 9:16 Reels formatına nasıl hazırlarım?”</span> : null}
-            {chatMessages.map((message, index) => (
-              <div key={`${message.role}-${index}`} className={`ai-chat-message ${message.role}`}>
-                <div>{message.content}</div>
-                {message.role === 'assistant' && message.command ? (
+          </>
+        ) : (
+          <>
+            <div className="ai-security">
+              <ShieldCheck size={16} />
+              <div>
+                <strong>Tek Tık Kurulum &amp; Güvenlik</strong>
+                <p>
+                  Köprü yalnızca <code>127.0.0.1</code> üzerinde rastgele Bearer token ile çalışır. Aşağıdan kullandığın
+                  AI aracını tek tıkla yapılandırabilirsin (eski ayarlar <code>.bak</code> olarak yedeklenir).
+                </p>
+              </div>
+            </div>
+
+            <div className="ai-clients">
+              <div className="ai-source-switch" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
+                <button
+                  type="button"
+                  className={sourceMode === 'local' ? 'btn-primary' : 'btn-ghost'}
+                  style={{ padding: '4px 10px', fontSize: 11.5 }}
+                  onClick={() => {
+                    setSourceMode('local')
+                    setCopied(false)
+                  }}
+                >
+                  Anında Yerel MCP (Önerilen)
+                </button>
+                <button
+                  type="button"
+                  className={sourceMode === 'github' ? 'btn-primary' : 'btn-ghost'}
+                  style={{ padding: '4px 10px', fontSize: 11.5 }}
+                  onClick={() => {
+                    setSourceMode('github')
+                    setCopied(false)
+                  }}
+                >
+                  GitHub npx Paketi
+                </button>
+                {bridge?.aiInstallClient ? (
                   <button
                     type="button"
-                    className="ai-command-apply"
-                    onClick={async () => {
-                      try {
-                        await runAiCommand(message.command!.method, message.command!.params)
-                        setChatMessages((current) => [...current, { role: 'assistant', content: 'Komut uygulandı.' }])
-                      } catch (err) {
-                        setChatMessages((current) => [
-                          ...current,
-                          { role: 'assistant', content: err instanceof Error ? `Komut uygulanamadı: ${err.message}` : 'Komut uygulanamadı.' },
-                        ])
-                      }
-                    }}
+                    className="btn-primary"
+                    style={{ marginLeft: 'auto', padding: '4px 10px', fontSize: 11.5 }}
+                    disabled={!!installingClient}
+                    onClick={() => void installClient('all')}
                   >
-                    Uygula: {message.command.method}
+                    <Wand2 size={12} /> {installingClient === 'all' ? 'Kuruluyor…' : 'Tüm İstemcilere Otomatik Kur'}
                   </button>
                 ) : null}
               </div>
-            ))}
-            {chatBusy ? <div className="ai-chat-message assistant">Düşünüyor…</div> : null}
-          </div>
-          <div className="ai-chat-compose">
-            <textarea
-              value={chatInput}
-              onChange={(e) => setChatInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                  e.preventDefault()
-                  void sendChat()
-                }
-              }}
-              placeholder="Chester’a ne yapmak istediğini yaz…"
-              rows={2}
-            />
-            <button type="button" className="btn-primary" disabled={chatBusy || !chatInput.trim() || !bridge?.aiProviderChat} onClick={() => void sendChat()}>
-              Gönder
-            </button>
-          </div>
-          <span className="ai-chat-hint">Göndermek için Ctrl+Enter</span>
-        </div>
-        </> : null}
+              <div className="ai-tabs">
+                {(Object.keys(snippets) as ClientTab[]).map((id) => {
+                  const isInstalled = !!info?.installedClients?.[id]
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      className={tab === id ? 'active' : ''}
+                      onClick={() => {
+                        setTab(id)
+                        setCopied(false)
+                      }}
+                    >
+                      {snippets[id].title} {isInstalled ? '✓' : ''}
+                    </button>
+                  )
+                })}
+              </div>
 
-        {panelMode === 'connections' ? <>
-        {!info?.enabled ? (
-          <div className="ai-warn">
-            Önce köprüyü aç, ardından aşağıdaki yapılandırmayı seçtiğin istemciye ekle. Köprü kapatıldığında bağlantı
-            dosyası kaldırılır.
-          </div>
-        ) : null}
-        <div className="ai-clients">
-          <div className="ai-source-switch" style={{ display: 'flex', gap: 6, marginBottom: 4 }}>
-            <button
-              type="button"
-              className={sourceMode === 'github' ? 'btn-primary' : 'btn-ghost'}
-              style={{ padding: '4px 10px', fontSize: 11.5 }}
-              onClick={() => {
-                setSourceMode('github')
-                setCopied(false)
-              }}
-            >
-              GitHub Paketi (Önerilen)
-            </button>
-            <button
-              type="button"
-              className={sourceMode === 'local' ? 'btn-primary' : 'btn-ghost'}
-              style={{ padding: '4px 10px', fontSize: 11.5 }}
-              onClick={() => {
-                setSourceMode('local')
-                setCopied(false)
-              }}
-            >
-              Yerel Dosya Yolu
-            </button>
-          </div>
-          <div className="ai-tabs">
-            {(Object.keys(snippets) as ClientTab[]).map((id) => (
-              <button
-                key={id}
-                type="button"
-                className={tab === id ? 'active' : ''}
-                onClick={() => {
-                  setTab(id)
-                  setCopied(false)
-                }}
-              >
-                {snippets[id].title}
-              </button>
-            ))}
-          </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, margin: '6px 0' }}>
+                <p className="ai-hint" style={{ margin: 0 }}>{activeSnippet.hint}</p>
+                {activeSnippet.autoInstallKey && bridge?.aiInstallClient ? (
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    style={{ padding: '4px 10px', fontSize: 11.5, whiteSpace: 'nowrap' }}
+                    disabled={!!installingClient}
+                    onClick={() => void installClient(activeSnippet.autoInstallKey!)}
+                  >
+                    <Wand2 size={12} /> {installingClient === activeSnippet.autoInstallKey ? 'Kuruluyor…' : `${activeSnippet.title} Kur`}
+                  </button>
+                ) : null}
+              </div>
+              <div className="ai-code-wrap">
+                <pre className="ai-code">{activeSnippet.code}</pre>
+                <button type="button" className="ai-copy" onClick={() => void copyCode()} title="Kopyala">
+                  {copied ? <Check size={13} /> : <Copy size={13} />}
+                  <span>{copied ? 'Kopyalandı' : 'Kopyala'}</span>
+                </button>
+              </div>
+            </div>
 
-          <p className="ai-hint">{activeSnippet.hint}</p>
-          <div className="ai-code-wrap">
-            <pre className="ai-code">{activeSnippet.code}</pre>
-            <button type="button" className="ai-copy" onClick={() => void copyCode()} title="Kopyala">
-              {copied ? <Check size={13} /> : <Copy size={13} />}
-              <span>{copied ? 'Kopyalandı' : 'Kopyala'}</span>
-            </button>
-          </div>
-        </div>
-        </> : null}
-
-        {panelMode === 'assistant' ? <div className="ai-examples">
-          <div className="ai-examples-head">
-            <Sparkles size={13} />
-            <span>Örnek komutlar</span>
-          </div>
-          <ul>
-            <li>“Projede hangi klipler var? Kısaca özetle ve 2. saniyedeki kareyi kontrol et.”</li>
-            <li>“Sesi -14 dB’e dengele, ritim noktalarına işaretçi koy ve alt bant ekle.”</li>
-            <li>“Videoyu 9:16 dikey formata çevir ve kliplere yumuşak geçiş uygula.”</li>
-          </ul>
-        </div> : null}
+            <div className="ai-examples">
+              <div className="ai-examples-head">
+                <Sparkles size={13} />
+                <span>Bağladıktan sonra deneyebileceğin örnekler</span>
+              </div>
+              <ul>
+                <li>“Chester bağlantısını doğrula, projedeki klipleri listele ve 2. saniyeden kare yakala.”</li>
+                <li>“Videonun sesini ayır, 0.5 sn J-Cut uygula ve -14 dB'e dengele.”</li>
+                <li>“9:16 yap, akıllı bulanık arka planı aç, sağ alta @kanalim filigranı ekle.”</li>
+              </ul>
+            </div>
+          </>
+        )}
       </div>
     </Modal>
   )

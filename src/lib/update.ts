@@ -16,6 +16,9 @@ export interface UpdateState {
   version: string
   currentVersion: string
   releaseNotes: string
+  releaseUrl?: string
+  downloadUrl?: string
+  lastCheckedAt?: number
   progress: number
   error: string
 }
@@ -25,6 +28,9 @@ const INITIAL: UpdateState = {
   version: '',
   currentVersion: '3.1.0',
   releaseNotes: '',
+  releaseUrl: '',
+  downloadUrl: '',
+  lastCheckedAt: 0,
   progress: 0,
   error: '',
 }
@@ -38,6 +44,7 @@ interface UpdaterStore {
   check: () => Promise<void>
   download: () => Promise<void>
   install: () => Promise<void>
+  openRelease: () => Promise<void>
 }
 
 let unsub: (() => void) | null = null
@@ -63,18 +70,43 @@ export const useUpdater = create<UpdaterStore>((set, get) => ({
 
   check: async () => {
     if (!bridge?.updateCheck) return
-    const res = await bridge.updateCheck()
-    if (res?.state) set({ state: res.state })
+    try {
+      const res = await bridge.updateCheck()
+      if (res?.state) set({ state: res.state })
+    } catch (err) {
+      set((s) => ({
+        state: {
+          ...s.state,
+          status: 'error',
+          error: err instanceof Error ? err.message : 'Güncelleme kontrolü başarısız',
+        },
+      }))
+    }
   },
 
   download: async () => {
     if (!bridge?.updateDownload) return
-    const res = await bridge.updateDownload()
-    if (res?.state) set({ state: res.state })
+    try {
+      const res = await bridge.updateDownload()
+      if (res?.state) set({ state: res.state })
+    } catch (err) {
+      set((s) => ({
+        state: {
+          ...s.state,
+          status: 'error',
+          error: err instanceof Error ? err.message : 'İndirme başarısız',
+        },
+      }))
+    }
   },
 
   install: async () => {
     if (!bridge?.updateInstall) return
     await bridge.updateInstall()
+  },
+
+  openRelease: async () => {
+    if (!bridge?.updateOpenRelease) return
+    await bridge.updateOpenRelease()
   },
 }))

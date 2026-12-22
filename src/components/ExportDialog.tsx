@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, FolderOpen, ListPlus, Play, Trash2, X } from 'lucide-react'
 import { useEditor } from '../store'
-import { projectDuration } from '../types'
+import { projectContentRange, projectDuration } from '../types'
 import { bridge, type ExportTarget } from '../lib/media'
 import {
   ExportCancelled,
@@ -12,6 +12,7 @@ import {
   type ExportProgress,
   type ExportSettings,
 } from '../lib/export'
+import { downloadTextFile, exportProjectToEDL, exportProjectToFCPXML } from '../lib/interchange'
 import { Button, Modal } from './ui'
 
 interface QueueJob {
@@ -49,6 +50,9 @@ interface FormatOption {
 
 const FORMATS: FormatOption[] = [
   { id: 'mp4', label: 'MP4 · H.264', desc: 'Sosyal medya', target: 'mp4', ext: 'mp4' },
+  { id: 'h265', label: 'MP4 · H.265', desc: 'Yüksek verim', target: 'mp4', ext: 'mp4', bitsPerPixel: 0.14 },
+  { id: 'webm', label: 'WebM · VP9', desc: 'Web / hafif', target: 'webm', ext: 'webm', bitsPerPixel: 0.12 },
+  { id: 'gif', label: 'GIF', desc: 'Döngülü klip', target: 'gif', ext: 'gif', bitsPerPixel: 0.35 },
   { id: 'prores422', label: 'ProRes 422', desc: 'Kurgu / arşiv', target: 'mov', ext: 'mov', bitsPerPixel: 3.3 },
   { id: 'prores4444', label: 'ProRes 4444', desc: 'Saydamlık (alpha)', target: 'mov', ext: 'mov', bitsPerPixel: 5.2 },
   { id: 'pngseq', label: 'PNG dizisi', desc: 'Kare kare + alpha', target: 'pngseq', ext: '' },
@@ -80,7 +84,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const [fps, setFps] = useState(project.fps)
   const [quality, setQuality] = useState(2)
   const [format, setFormat] = useState<ExportFormat>('mp4')
-  const [rangeMode, setRangeMode] = useState<'all' | 'inout'>('all')
+  const [rangeMode, setRangeMode] = useState<'all' | 'content' | 'inout'>('all')
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState<ExportProgress | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -89,15 +93,29 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const cancelled = useRef(false)
 
   const fullDuration = projectDuration(project)
+  const contentRange = projectContentRange(project)
+  const hasLeadingGap = contentRange.start > 0.05 && contentRange.duration > 0
   const hasInOut = typeof project.inPoint === 'number' || typeof project.outPoint === 'number'
+  const effectiveRangeMode =
+    rangeMode === 'inout' && !hasInOut
+      ? hasLeadingGap
+        ? 'content'
+        : 'all'
+      : rangeMode === 'content' && !hasLeadingGap
+        ? 'all'
+        : rangeMode
   const rangeStart =
-    rangeMode === 'inout' && hasInOut
+    effectiveRangeMode === 'inout' && hasInOut
       ? Math.max(0, Math.min(fullDuration, project.inPoint ?? 0))
-      : 0
+      : effectiveRangeMode === 'content' && hasLeadingGap
+        ? contentRange.start
+        : 0
   const rangeEnd =
-    rangeMode === 'inout' && hasInOut
+    effectiveRangeMode === 'inout' && hasInOut
       ? Math.max(rangeStart, Math.min(fullDuration, project.outPoint ?? fullDuration))
-      : fullDuration
+      : effectiveRangeMode === 'content' && hasLeadingGap
+        ? contentRange.end
+        : fullDuration
   const duration = Math.max(0, rangeEnd - rangeStart)
   const width = even((height * project.width) / project.height)
   const outHeight = even(height)
@@ -120,11 +138,12 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     setError(null)
     setProgress(null)
     setFps(project.fps)
+    setRangeMode(hasInOut ? 'inout' : hasLeadingGap ? 'content' : 'all')
     const closest = RESOLUTIONS.reduce((best, r) =>
       Math.abs(r.h - project.height) < Math.abs(best.h - project.height) ? r : best,
     )
     setHeight(closest.h)
-  }, [open, project.height, project.fps])
+  }, [open, project.height, project.fps, hasInOut, hasLeadingGap])
 
   const fpsOptions = Array.from(new Set([project.fps, 24, 30, 60])).sort((a, b) => a - b)
 
@@ -168,7 +187,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
           bitrate,
           filename: path,
           format,
-          ...(rangeMode === 'inout' && hasInOut ? { rangeStart, rangeEnd } : {}),
+          ...(effectiveRangeMode !== 'all' ? { rangeStart, rangeEnd } : {}),
         },
         (p) => {
           if (!cancelled.current) setProgress(p)
@@ -210,7 +229,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       bitrate,
       filename: path,
       format,
-      ...(rangeMode === 'inout' && hasInOut ? { rangeStart, rangeEnd } : {}),
+      ...(effectiveRangeMode !== 'all' ? { rangeStart, rangeEnd } : {}),
     }
     const label = `${isPicture ? `${width}×${outHeight} · ${fps}fps · ` : ''}${formatInfo.label}`
     setQueue((q) => [...q, { id: `job_${Date.now()}_${q.length}`, label, path, settings, status: 'pending' }])
@@ -297,30 +316,45 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
         </div>
       ) : (
         <>
-          {hasInOut ? (
+          {hasInOut || hasLeadingGap ? (
             <>
               <div className="export-label">Aralık</div>
               <div className="export-grid">
+                {hasLeadingGap ? (
+                  <button
+                    type="button"
+                    className={`export-option ${effectiveRangeMode === 'content' ? 'active' : ''}`}
+                    onClick={() => setRangeMode('content')}
+                    disabled={busy}
+                  >
+                    <span>Klipler (Boşluksuz)</span>
+                    <em>
+                      {formatClock(contentRange.start)} → {formatClock(contentRange.end)}
+                    </em>
+                  </button>
+                ) : null}
                 <button
                   type="button"
-                  className={`export-option ${rangeMode === 'all' ? 'active' : ''}`}
+                  className={`export-option ${effectiveRangeMode === 'all' ? 'active' : ''}`}
                   onClick={() => setRangeMode('all')}
                   disabled={busy}
                 >
                   <span>Tüm Proje</span>
                   <em>{formatClock(fullDuration)}</em>
                 </button>
-                <button
-                  type="button"
-                  className={`export-option ${rangeMode === 'inout' ? 'active' : ''}`}
-                  onClick={() => setRangeMode('inout')}
-                  disabled={busy}
-                >
-                  <span>Giriş – Çıkış (I/O)</span>
-                  <em>
-                    {formatClock(project.inPoint ?? 0)} → {formatClock(project.outPoint ?? fullDuration)}
-                  </em>
-                </button>
+                {hasInOut ? (
+                  <button
+                    type="button"
+                    className={`export-option ${effectiveRangeMode === 'inout' ? 'active' : ''}`}
+                    onClick={() => setRangeMode('inout')}
+                    disabled={busy}
+                  >
+                    <span>Giriş – Çıkış (I/O)</span>
+                    <em>
+                      {formatClock(project.inPoint ?? 0)} → {formatClock(project.outPoint ?? fullDuration)}
+                    </em>
+                  </button>
+                ) : null}
               </div>
             </>
           ) : null}
@@ -522,6 +556,28 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
             ) : (
               <>
                 <Button onClick={onClose}>Vazgeç</Button>
+                <Button
+                  variant="soft"
+                  title="Premiere Pro / DaVinci Resolve için CMX 3600 EDL indir"
+                  onClick={() => {
+                    const safe = (project.name || 'chester').replace(/[\\/:*?"<>|]/g, '-').trim() || 'chester'
+                    downloadTextFile(exportProjectToEDL(project, assets), `${safe}.edl`)
+                    notify('EDL indirildi')
+                  }}
+                >
+                  EDL
+                </Button>
+                <Button
+                  variant="soft"
+                  title="Final Cut Pro / DaVinci Resolve için FCPXML indir"
+                  onClick={() => {
+                    const safe = (project.name || 'chester').replace(/[\\/:*?"<>|]/g, '-').trim() || 'chester'
+                    downloadTextFile(exportProjectToFCPXML(project, assets), `${safe}.fcpxml`, 'application/xml;charset=utf-8')
+                    notify('FCPXML indirildi')
+                  }}
+                >
+                  FCPXML
+                </Button>
                 <Button variant="soft" onClick={() => void addToQueue()}>
                   <ListPlus size={14} /> Kuyruğa Ekle
                 </Button>

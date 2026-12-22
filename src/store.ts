@@ -10,6 +10,7 @@ import type {
   ChromaKey,
   FilterId,
   Marker,
+  PrivacyBox,
   Project,
   SavedProject,
   Sequence,
@@ -30,6 +31,7 @@ import {
   DEFAULT_CROP,
   DEFAULT_TEXT,
   DEFAULT_TRANSITION,
+  DEFAULT_WATERMARK,
   projectDuration,
 } from './types'
 import { clamp, uid } from './lib/time'
@@ -39,6 +41,8 @@ import { deleteBlob } from './lib/blobStore'
 import { rebuildAssets, serializeProject } from './lib/projectFile'
 import { clearAudioCache, ensureAudioBuffer, measureLoudnessGain } from './lib/audio'
 import { detectBeats } from './lib/beatDetector'
+import { detectSceneCuts } from './lib/sceneDetector'
+import { loadBrandKit } from './lib/brandKit'
 import { analyzeClipFocusX, computeCoverScale } from './lib/autoReframe'
 import {
   clearAutosave,
@@ -71,7 +75,26 @@ export type LeftTab = 'media' | 'effects' | 'transitions' | 'text' | 'library' |
 export type DrawerKind = 'source' | 'mixer' | 'history' | 'markers'
 export type MaximizePanel = 'preview' | 'timeline' | 'media' | 'inspector'
 export type PreviewScale = 1 | 0.5 | 0.25
-export type AppTheme = 'studio' | 'light' | 'dark'
+export type AppTheme = 'studio' | 'cyan' | 'crimson' | 'emerald' | 'dark' | 'light'
+
+export interface ThemeMeta {
+  id: AppTheme
+  label: string
+  desc: string
+  bg: string
+  panel: string
+  accent: string
+}
+
+export const APP_THEMES: ThemeMeta[] = [
+  { id: 'studio', label: 'Stüdyo Kehribar', desc: 'DaVinci / Kodak kurgu odası', bg: '#131519', panel: '#1a1d23', accent: '#f0ae44' },
+  { id: 'cyan', label: 'Obsidyen & Buz Mavisi', desc: 'Premiere / soğuk modern kontrast', bg: '#0e1014', panel: '#14171d', accent: '#38bdf8' },
+  { id: 'crimson', label: 'Kızıl Sinema (RED)', desc: 'Sinema kamerası REC monitörü', bg: '#100f11', panel: '#161518', accent: '#e5484d' },
+  { id: 'emerald', label: 'OLED Zümrüt', desc: 'Yayın kontrol odası · OLED siyahı', bg: '#090b0c', panel: '#101315', accent: '#22c55e' },
+  { id: 'dark', label: 'Gece Karbon', desc: 'Ekstra koyu karbon · kehribar', bg: '#0e0f12', panel: '#16181e', accent: '#f0ae44' },
+  { id: 'light', label: 'Aydınlık Stüdyo', desc: 'Gündüz çalışması için açık tema', bg: '#eef1f5', panel: '#f7f9fc', accent: '#d98218' },
+]
+
 export type HoverPreview =
   | { kind: 'filter'; filterId: string }
   | { kind: 'effect'; effectType: string }
@@ -84,7 +107,7 @@ function loadTheme(): AppTheme {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return 'studio'
     const raw = window.localStorage.getItem(THEME_KEY)
-    if (raw === 'studio' || raw === 'light' || raw === 'dark') return raw
+    if (APP_THEMES.some((t) => t.id === raw)) return raw as AppTheme
   } catch {
     // yoksay
   }
@@ -330,7 +353,55 @@ function cloneClip(clip: Clip): Clip {
     speedRamp: (clip.speedRamp ?? []).map((p) => ({ ...p })),
     colorGrade: cloneColorGrade(clip.colorGrade),
     audioFx: cloneAudioFx(clip.audioFx),
+    privacyBoxes: clip.privacyBoxes ? clip.privacyBoxes.map((b) => ({ ...b })) : undefined,
   }
+}
+
+let toastSeq = 0
+
+function splitKeyframeMap<K extends string>(
+  map: Partial<Record<K, Keyframe[]>> | undefined,
+  splitAt: number,
+): [Partial<Record<K, Keyframe[]>>, Partial<Record<K, Keyframe[]>>] {
+  const left: Partial<Record<K, Keyframe[]>> = {}
+  const right: Partial<Record<K, Keyframe[]>> = {}
+  if (!map) return [left, right]
+  for (const [k, list] of Object.entries(map) as Array<[K, Keyframe[] | undefined]>) {
+    if (!Array.isArray(list) || !list.length) continue
+    const l = list.filter((f) => f.time <= splitAt + 1e-4).map((f) => ({ ...f }))
+    const r = list
+      .filter((f) => f.time >= splitAt - 1e-4)
+      .map((f) => ({ ...f, time: Math.max(0, Number((f.time - splitAt).toFixed(4))) }))
+    if (l.length) left[k] = l
+    if (r.length) right[k] = r
+  }
+  return [left, right]
+}
+
+function splitEffectsKeyframes(effects: ClipEffect[], splitAt: number): [ClipEffect[], ClipEffect[]] {
+  const left: ClipEffect[] = []
+  const right: ClipEffect[] = []
+  for (const e of effects) {
+    if (!e.keyframes) {
+      left.push(cloneEffect(e))
+      right.push(cloneEffect(e))
+      continue
+    }
+    const lk: Record<string, Keyframe[]> = {}
+    const rk: Record<string, Keyframe[]> = {}
+    for (const [k, list] of Object.entries(e.keyframes)) {
+      if (!Array.isArray(list) || !list.length) continue
+      const l = list.filter((f) => f.time <= splitAt + 1e-4).map((f) => ({ ...f }))
+      const r = list
+        .filter((f) => f.time >= splitAt - 1e-4)
+        .map((f) => ({ ...f, time: Math.max(0, Number((f.time - splitAt).toFixed(4))) }))
+      if (l.length) lk[k] = l
+      if (r.length) rk[k] = r
+    }
+    left.push({ ...cloneEffect(e), keyframes: lk })
+    right.push({ ...cloneEffect(e), keyframes: rk })
+  }
+  return [left, right]
 }
 
 /** Eski .kurgu dosyalarını yeni alanlarla uyumlu hale getirir. */
@@ -552,6 +623,7 @@ export function normalizeProject(raw: Project): Project {
     height: project.height ?? 1080,
     fps: project.fps ?? 30,
     background: project.background ?? '#000000',
+    blurBackground: !!project.blurBackground,
     masterVolume: project.masterVolume ?? 1,
     tracks,
     clips,
@@ -560,6 +632,7 @@ export function normalizeProject(raw: Project): Project {
     outPoint,
     sequences,
     activeSequenceId,
+    watermark: project.watermark ? { ...DEFAULT_WATERMARK, ...project.watermark } : undefined,
   }
 }
 
@@ -689,6 +762,14 @@ interface EditorState {
   rippleDeleteSelected: () => void
   shiftClips: (updates: Array<{ id: string; start: number }>, record?: boolean) => void
   detachAudio: (id: string) => void
+  applyJLCut: (id: string, kind: 'j' | 'l', offset?: number) => void
+  freezeFrameAtPlayhead: (duration?: number) => Promise<boolean>
+  detectScenesForSelected: (mode?: 'split' | 'markers') => Promise<number>
+  addPrivacyBox: (clipId: string, box?: Partial<PrivacyBox>) => void
+  updatePrivacyBox: (clipId: string, boxId: string, patch: Partial<PrivacyBox>, record?: boolean) => void
+  removePrivacyBox: (clipId: string, boxId: string) => void
+  applyBrandKitToProject: (includeLowerThird?: boolean) => void
+  collectPackProject: () => Promise<{ dir: string; copiedCount: number } | null>
   splitAtPlayhead: () => void
   splitClipAt: (id: string, time: number) => void
   duplicateSelected: () => void
@@ -1422,7 +1503,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   },
 
   notify: (text) => {
-    const id = Date.now()
+    const id = ++toastSeq
     set({ toast: { id, text } })
     setTimeout(() => {
       if (get().toast?.id === id) set({ toast: null })
@@ -1484,7 +1565,21 @@ export const useEditor = create<EditorState>((set, get) => ({
     get().pushHistory(true)
     let project = get().project
     for (const asset of loaded) {
-      const track = primaryTrack(project, asset.kind)
+      let track = project.tracks.find((t) => t.type === (asset.kind === 'audio' ? 'audio' : 'video') && !t.locked)
+        ?? primaryTrack(project, asset.kind)
+      if (asset.kind === 'audio' && (!track || track.type !== 'audio')) {
+        const audioCount = project.tracks.filter((t) => t.type === 'audio').length
+        const newTrack: Track = {
+          id: uid('trk_audio'),
+          type: 'audio',
+          name: `Ses ${audioCount + 1}`,
+          muted: false,
+          hidden: false,
+          locked: false,
+        }
+        project = { ...project, tracks: [...project.tracks, newTrack] }
+        track = newTrack
+      }
       const existingEnd = trackEnd(project, track.id)
       const start = existingEnd > 0 ? existingEnd : get().playhead
       project = { ...project, clips: [...project.clips, makeClip(asset, track.id, start)] }
@@ -1509,13 +1604,29 @@ export const useEditor = create<EditorState>((set, get) => ({
       set({ recents: loadRecents() })
     }
     get().pushHistory(true)
-    const project = get().project
-    const track = primaryTrack(project, asset.kind)
+    let project = get().project
+    let track = project.tracks.find((t) => t.type === (asset.kind === 'audio' ? 'audio' : 'video') && !t.locked)
+      ?? primaryTrack(project, asset.kind)
+    if (asset.kind === 'audio' && (!track || track.type !== 'audio')) {
+      const audioCount = project.tracks.filter((t) => t.type === 'audio').length
+      const newTrack: Track = {
+        id: uid('trk_audio'),
+        type: 'audio',
+        name: `Ses ${audioCount + 1}`,
+        muted: false,
+        hidden: false,
+        locked: false,
+      }
+      project = { ...project, tracks: [...project.tracks, newTrack] }
+      track = newTrack
+    }
     const end = trackEnd(project, track.id)
     const start = end > 0 ? end : get().playhead
+    const clip = makeClip(asset, track.id, start)
     set({
       assets: [...get().assets, asset],
-      project: { ...project, clips: [...project.clips, makeClip(asset, track.id, start)] },
+      project: { ...project, clips: [...project.clips, clip] },
+      selected: [clip.id],
     })
   },
 
@@ -1536,9 +1647,25 @@ export const useEditor = create<EditorState>((set, get) => ({
     const asset = get().assets.find((a) => a.id === assetId)
     if (!asset) return
     get().pushHistory(true)
-    const project = get().project
+    let project = get().project
     let track = trackId ? project.tracks.find((t) => t.id === trackId) : undefined
-    if (!track || track.locked) track = primaryTrack(project, asset.kind)
+    if (!track || track.locked || (asset.kind === 'audio' && track.type !== 'audio')) {
+      track = project.tracks.find((t) => t.type === (asset.kind === 'audio' ? 'audio' : 'video') && !t.locked)
+        ?? primaryTrack(project, asset.kind)
+    }
+    if (asset.kind === 'audio' && (!track || track.type !== 'audio')) {
+      const audioCount = project.tracks.filter((t) => t.type === 'audio').length
+      const newTrack: Track = {
+        id: uid('trk_audio'),
+        type: 'audio',
+        name: `Ses ${audioCount + 1}`,
+        muted: false,
+        hidden: false,
+        locked: false,
+      }
+      project = { ...project, tracks: [...project.tracks, newTrack] }
+      track = newTrack
+    }
     const at = start ?? (trackEnd(project, track.id) > 0 ? trackEnd(project, track.id) : get().playhead)
     const clip = makeClip(asset, track.id, Math.max(0, at))
     set({
@@ -1995,23 +2122,37 @@ export const useEditor = create<EditorState>((set, get) => ({
     if (!removed.length) return
     get().pushHistory(true)
 
-    // Her kanalda silinen aralıkların toplamını, kalan kliplerin başlangıcından düş.
-    // Böylece baştaki parça silinince ortadaki parça gerçekten en başa oturur.
-    const removedByTrack = new Map<string, Clip[]>()
+    // Her kanalda silinen aralıkları birleştirip kalan kliplerin başlangıcından düş.
+    // Örtüşen klipler aynı anda silinirse aynı süre iki kez çıkarılmaz.
+    const removedByTrack = new Map<string, Array<{ start: number; end: number }>>()
     for (const r of removed) {
       const list = removedByTrack.get(r.trackId) ?? []
-      list.push(r)
+      list.push({ start: r.start, end: r.start + r.duration })
       removedByTrack.set(r.trackId, list)
+    }
+    const mergedByTrack = new Map<string, Array<{ start: number; end: number }>>()
+    for (const [trackId, intervals] of removedByTrack) {
+      const sorted = intervals.sort((a, b) => a.start - b.start)
+      const merged: Array<{ start: number; end: number }> = []
+      for (const iv of sorted) {
+        const prev = merged[merged.length - 1]
+        if (prev && iv.start <= prev.end + 1e-6) {
+          prev.end = Math.max(prev.end, iv.end)
+        } else {
+          merged.push({ ...iv })
+        }
+      }
+      mergedByTrack.set(trackId, merged)
     }
 
     const clips = s.project.clips
       .filter((c) => !ids.has(c.id))
       .map((c) => {
-        const list = removedByTrack.get(c.trackId)
+        const list = mergedByTrack.get(c.trackId)
         if (!list?.length) return c
         let shift = 0
         for (const r of list) {
-          if (r.start + r.duration <= c.start + 1e-6) shift += r.duration
+          if (r.end <= c.start + 1e-6) shift += r.end - r.start
         }
         return shift > 0 ? { ...c, start: Math.max(0, c.start - shift) } : c
       })
@@ -2050,12 +2191,14 @@ export const useEditor = create<EditorState>((set, get) => ({
       return
     }
     get().pushHistory(true)
+    const linkId = clip.groupId || uid('grp')
     const audioClip: Clip = {
       ...cloneClip(clip),
       id: uid('clip'),
       trackId: audioTrack.id,
       type: 'audio',
       name: `${clip.name} · ses`,
+      groupId: linkId,
       x: 0,
       y: 0,
       scale: 1,
@@ -2072,41 +2215,72 @@ export const useEditor = create<EditorState>((set, get) => ({
     set({
       project: {
         ...s.project,
-        clips: [...s.project.clips.map((c) => (c.id === id ? { ...c, volume: 0 } : c)), audioClip],
+        clips: [...s.project.clips.map((c) => (c.id === id ? { ...c, volume: 0, groupId: linkId } : c)), audioClip],
       },
-      selected: [audioClip.id],
+      selected: [id, audioClip.id],
     })
-    get().notify('Ses ayrıldı')
+    get().notify('Ses ayrıldı ve videoyla bağlandı (Çöz: Ctrl+Shift+G)')
   },
 
   splitClipAt: (id, time) => {
     const s = get()
-    const clip = s.project.clips.find((c) => c.id === id)
-    if (!clip) return
-    if (time <= clip.start + 0.04 || time >= clip.start + clip.duration - 0.04) return
+    const target = s.project.clips.find((c) => c.id === id)
+    if (!target) return
+    const candidates = target.groupId
+      ? s.project.clips.filter((c) => c.groupId === target.groupId)
+      : [target]
+    const splittable = candidates.filter((c) => time > c.start + 0.04 && time < c.start + c.duration - 0.04)
+    if (!splittable.length) return
     get().pushHistory(true)
-    const leftDur = time - clip.start
-    const rightDur = clip.duration - leftDur
-    const left: Clip = {
-      ...cloneClip(clip),
-      duration: leftDur,
-      transitionOut: { kind: 'none', duration: 0 },
-      fadeOut: 0,
-    }
-    const right: Clip = {
-      ...cloneClip(clip),
-      id: uid('clip'),
-      start: time,
-      duration: rightDur,
-      inPoint: clip.inPoint + leftDur * clip.speed,
-      transitionIn: { kind: 'none', duration: 0 },
-      fadeIn: 0,
+    const ids = new Set(splittable.map((c) => c.id))
+    const rightGroupMap = new Map<string, string>()
+    const nextSelected: string[] = []
+    const clips: Clip[] = []
+    for (const c of s.project.clips) {
+      if (!ids.has(c.id)) {
+        clips.push(c)
+        continue
+      }
+      const leftDur = time - c.start
+      const rightDur = c.duration - leftDur
+      const [leftKf, rightKf] = splitKeyframeMap(c.keyframes, leftDur)
+      const [leftFx, rightFx] = splitEffectsKeyframes(c.effects, leftDur)
+      let rightGroupId: string | undefined
+      if (c.groupId) {
+        rightGroupId = rightGroupMap.get(c.groupId)
+        if (!rightGroupId) {
+          rightGroupId = uid('grp')
+          rightGroupMap.set(c.groupId, rightGroupId)
+        }
+      }
+      const left: Clip = {
+        ...cloneClip(c),
+        duration: leftDur,
+        keyframes: leftKf,
+        effects: leftFx,
+        transitionOut: { kind: 'none', duration: 0 },
+        fadeOut: 0,
+      }
+      const right: Clip = {
+        ...cloneClip(c),
+        id: uid('clip'),
+        start: time,
+        duration: rightDur,
+        inPoint: c.inPoint + leftDur * c.speed,
+        groupId: rightGroupId,
+        keyframes: rightKf,
+        effects: rightFx,
+        transitionIn: { kind: 'none', duration: 0 },
+        fadeIn: 0,
+      }
+      clips.push(left, right)
+      nextSelected.push(right.id)
     }
     set({
-      project: { ...s.project, clips: s.project.clips.flatMap((c) => (c.id === id ? [left, right] : [c])) },
-      selected: [right.id],
+      project: { ...s.project, clips },
+      selected: nextSelected,
     })
-    get().notify('Klip bölündü')
+    get().notify(splittable.length > 1 ? `${splittable.length} bağlı klip bölündü` : 'Klip bölündü')
   },
 
   splitAtPlayhead: () => {
@@ -2122,6 +2296,7 @@ export const useEditor = create<EditorState>((set, get) => ({
     }
     get().pushHistory(true)
     const ids = new Set(targets.map((c) => c.id))
+    const rightGroupMap = new Map<string, string>()
     const clips: Clip[] = []
     for (const c of s.project.clips) {
       if (!ids.has(c.id)) {
@@ -2130,9 +2305,21 @@ export const useEditor = create<EditorState>((set, get) => ({
       }
       const leftDur = t - c.start
       const rightDur = c.duration - leftDur
+      const [leftKf, rightKf] = splitKeyframeMap(c.keyframes, leftDur)
+      const [leftFx, rightFx] = splitEffectsKeyframes(c.effects, leftDur)
+      let rightGroupId: string | undefined
+      if (c.groupId) {
+        rightGroupId = rightGroupMap.get(c.groupId)
+        if (!rightGroupId) {
+          rightGroupId = uid('grp')
+          rightGroupMap.set(c.groupId, rightGroupId)
+        }
+      }
       clips.push({
         ...cloneClip(c),
         duration: leftDur,
+        keyframes: leftKf,
+        effects: leftFx,
         transitionOut: { kind: 'none', duration: 0 },
         fadeOut: 0,
       })
@@ -2142,6 +2329,9 @@ export const useEditor = create<EditorState>((set, get) => ({
         start: t,
         duration: rightDur,
         inPoint: c.inPoint + leftDur * c.speed,
+        groupId: rightGroupId,
+        keyframes: rightKf,
+        effects: rightFx,
         transitionIn: { kind: 'none', duration: 0 },
         fadeIn: 0,
       })
@@ -2715,6 +2905,322 @@ export const useEditor = create<EditorState>((set, get) => ({
       get().notify('Eşleşen dosya bulunamadı')
     }
     return fixed
+  },
+
+  applyJLCut: (id, kind, offset = 0.5) => {
+    const s = get()
+    const clip = s.project.clips.find((c) => c.id === id)
+    if (!clip) return
+    const shift = clamp(offset, 0.1, 3)
+
+    if (clip.type === 'video') {
+      const linkedAudio = clip.groupId
+        ? s.project.clips.find((c) => c.groupId === clip.groupId && c.type === 'audio')
+        : undefined
+      if (!linkedAudio) {
+        get().detachAudio(clip.id)
+      }
+    }
+
+    const after = get()
+    const targetVideo = after.project.clips.find((c) => c.id === id)
+    const audioClip = targetVideo?.type === 'audio'
+      ? targetVideo
+      : targetVideo?.groupId
+        ? after.project.clips.find((c) => c.groupId === targetVideo.groupId && c.type === 'audio')
+        : undefined
+    if (!audioClip) {
+      get().notify('J/L-Cut için ses klibi bulunamadı')
+      return
+    }
+    const asset = audioClip.assetId ? after.assets.find((a) => a.id === audioClip.assetId) : undefined
+    const speed = audioClip.speed || 1
+    get().pushHistory(true)
+
+    if (kind === 'j') {
+      const maxEarlier = Math.min(shift, audioClip.start, audioClip.inPoint / speed)
+      if (maxEarlier >= 0.05) {
+        set({
+          project: {
+            ...after.project,
+            clips: after.project.clips.map((c) =>
+              c.id === audioClip.id
+                ? {
+                    ...c,
+                    start: Math.max(0, c.start - maxEarlier),
+                    duration: c.duration + maxEarlier,
+                    inPoint: Math.max(0, c.inPoint - maxEarlier * speed),
+                  }
+                : c,
+            ),
+          },
+        })
+      } else if (targetVideo && targetVideo.id !== audioClip.id && targetVideo.duration > shift + 0.15) {
+        set({
+          project: {
+            ...after.project,
+            clips: after.project.clips.map((c) =>
+              c.id === targetVideo.id
+                ? {
+                    ...c,
+                    start: c.start + shift,
+                    duration: c.duration - shift,
+                    inPoint: c.inPoint + shift * (c.speed || 1),
+                  }
+                : c,
+            ),
+          },
+        })
+      }
+      get().notify(`J-Cut uygulandı (${shift.toFixed(1)}s ses önde)`)
+      return
+    }
+
+    const maxAudioDur = asset && asset.duration > 0
+      ? Math.max(audioClip.duration, (asset.duration - audioClip.inPoint) / speed)
+      : audioClip.duration + shift
+    const canExtend = Math.min(shift, Math.max(0, maxAudioDur - audioClip.duration))
+    if (canExtend >= 0.05) {
+      set({
+        project: {
+          ...after.project,
+          clips: after.project.clips.map((c) =>
+            c.id === audioClip.id ? { ...c, duration: c.duration + canExtend } : c,
+          ),
+        },
+      })
+    } else if (targetVideo && targetVideo.id !== audioClip.id && targetVideo.duration > shift + 0.15) {
+      set({
+        project: {
+          ...after.project,
+          clips: after.project.clips.map((c) =>
+            c.id === targetVideo.id ? { ...c, duration: c.duration - shift } : c,
+          ),
+        },
+      })
+    }
+    get().notify(`L-Cut uygulandı (${shift.toFixed(1)}s ses devam)`)
+  },
+
+  freezeFrameAtPlayhead: async (duration = 2) => {
+    const s = get()
+    const holdDur = clamp(duration, 0.2, 30)
+    const canvas = typeof document !== 'undefined'
+      ? (document.querySelector('.preview-frame canvas') as HTMLCanvasElement | null)
+      : null
+    if (!canvas || canvas.width < 2 || canvas.height < 2) {
+      get().notify('Önizleme karesi hazır değil')
+      return false
+    }
+    const dataUrl = canvas.toDataURL('image/png')
+    const asset: Asset = {
+      id: uid('asset'),
+      name: `Dondurulmuş Kare (${s.playhead.toFixed(1)}s).png`,
+      kind: 'image',
+      url: dataUrl,
+      duration: 0,
+      width: canvas.width,
+      height: canvas.height,
+      thumbnail: dataUrl,
+      hasAudio: false,
+      size: dataUrl.length,
+    }
+
+    const t = s.playhead
+    const activeVideo =
+      s.project.clips.find((c) => s.selected.includes(c.id) && c.type === 'video' && t >= c.start && t <= c.start + c.duration) ??
+      s.project.clips.find((c) => c.type === 'video' && t >= c.start && t <= c.start + c.duration)
+
+    get().pushHistory(true)
+    const trackId = activeVideo?.trackId ?? primaryTrack(s.project, 'image').id
+    const freezeClip = makeClip(asset, trackId, t)
+    freezeClip.duration = holdDur
+    freezeClip.name = 'Dondurulmuş Kare'
+
+    let nextClips: Clip[] = []
+    if (activeVideo && t > activeVideo.start + 0.04 && t < activeVideo.start + activeVideo.duration - 0.04) {
+      const leftDur = t - activeVideo.start
+      const rightDur = activeVideo.duration - leftDur
+      const [leftKf, rightKf] = splitKeyframeMap(activeVideo.keyframes, leftDur)
+      const [leftFx, rightFx] = splitEffectsKeyframes(activeVideo.effects, leftDur)
+      for (const c of s.project.clips) {
+        if (c.id === activeVideo.id) {
+          nextClips.push({
+            ...cloneClip(c),
+            duration: leftDur,
+            keyframes: leftKf,
+            effects: leftFx,
+            transitionOut: { kind: 'none', duration: 0 },
+            fadeOut: 0,
+          })
+          nextClips.push(freezeClip)
+          nextClips.push({
+            ...cloneClip(c),
+            id: uid('clip'),
+            start: t + holdDur,
+            duration: rightDur,
+            inPoint: c.inPoint + leftDur * c.speed,
+            keyframes: rightKf,
+            effects: rightFx,
+            transitionIn: { kind: 'none', duration: 0 },
+            fadeIn: 0,
+          })
+        } else if (c.trackId === trackId && c.start >= t - 0.002) {
+          nextClips.push({ ...c, start: c.start + holdDur })
+        } else {
+          nextClips.push(c)
+        }
+      }
+    } else {
+      nextClips = [...s.project.clips, freezeClip]
+    }
+
+    set({
+      assets: [...s.assets, asset],
+      project: { ...s.project, clips: nextClips },
+      selected: [freezeClip.id],
+    })
+    get().notify(`Kare donduruldu (${holdDur.toFixed(1)} sn)`)
+    return true
+  },
+
+  detectScenesForSelected: async (mode = 'split') => {
+    const s = get()
+    const target =
+      s.project.clips.find((c) => s.selected.includes(c.id) && c.type === 'video' && c.assetId) ??
+      s.project.clips.find((c) => c.type === 'video' && c.assetId)
+    if (!target || !target.assetId) {
+      get().notify('Sahne algılamak için önce bir video klibi ekle')
+      return 0
+    }
+    const asset = s.assets.find((a) => a.id === target.assetId)
+    if (!asset?.url) {
+      get().notify('Video kaynağı okunamadı')
+      return 0
+    }
+    get().notify('Sahneler analiz ediliyor…')
+    const cuts = await detectSceneCuts(asset.url, target.duration, target.inPoint, target.speed)
+    if (!cuts.length) {
+      get().notify('Belirgin sahne değişimi bulunamadı')
+      return 0
+    }
+    if (mode === 'markers') {
+      get().addMarkersBulk(
+        cuts.map((local, i) => ({
+          time: target.start + local,
+          label: `Sahne ${i + 2}`,
+          color: '#38bdf8',
+        })),
+      )
+      return cuts.length
+    }
+    const sortedDesc = [...cuts].sort((a, b) => b - a)
+    for (const local of sortedDesc) {
+      get().splitClipAt(target.id, target.start + local)
+    }
+    get().notify(`${cuts.length} sahne değişimi algılandı ve bölündü`)
+    return cuts.length
+  },
+
+  addPrivacyBox: (clipId, box) => {
+    const s = get()
+    const clip = s.project.clips.find((c) => c.id === clipId)
+    if (!clip || (clip.type !== 'video' && clip.type !== 'image')) return
+    const nextBox: PrivacyBox = {
+      id: uid('pbox'),
+      x: clamp(box?.x ?? 0.5, 0, 1),
+      y: clamp(box?.y ?? 0.5, 0, 1),
+      width: clamp(box?.width ?? 0.22, 0.03, 1),
+      height: clamp(box?.height ?? 0.16, 0.03, 1),
+      mode: box?.mode === 'pixelate' ? 'pixelate' : 'blur',
+      amount: clamp(box?.amount ?? 0.65, 0.1, 1),
+    }
+    get().pushHistory(true)
+    set({
+      project: {
+        ...s.project,
+        clips: s.project.clips.map((c) =>
+          c.id === clipId ? { ...c, privacyBoxes: [...(c.privacyBoxes ?? []), nextBox] } : c,
+        ),
+      },
+    })
+    get().notify('Sansür / bulanıklık kutusu eklendi')
+  },
+
+  updatePrivacyBox: (clipId, boxId, patch, record = true) => {
+    if (record) get().pushHistory()
+    set((s) => ({
+      project: {
+        ...s.project,
+        clips: s.project.clips.map((c) =>
+          c.id === clipId
+            ? {
+                ...c,
+                privacyBoxes: (c.privacyBoxes ?? []).map((b) => (b.id === boxId ? { ...b, ...patch } : b)),
+              }
+            : c,
+        ),
+      },
+    }))
+  },
+
+  removePrivacyBox: (clipId, boxId) => {
+    get().pushHistory(true)
+    set((s) => ({
+      project: {
+        ...s.project,
+        clips: s.project.clips.map((c) =>
+          c.id === clipId
+            ? { ...c, privacyBoxes: (c.privacyBoxes ?? []).filter((b) => b.id !== boxId) }
+            : c,
+        ),
+      },
+    }))
+  },
+
+  applyBrandKitToProject: (includeLowerThird = false) => {
+    const kit = loadBrandKit()
+    const curWm = get().project.watermark ?? DEFAULT_WATERMARK
+    get().setProjectSettings({
+      watermark: {
+        ...curWm,
+        enabled: true,
+        kind: kit.logoDataUrl ? 'image' : 'text',
+        text: kit.handle || kit.name || 'Chester',
+        imageUrl: kit.logoDataUrl,
+        color: kit.primaryColor || '#ffffff',
+        position: kit.watermarkPosition || 'br',
+        opacity: kit.watermarkOpacity ?? 0.72,
+      },
+    })
+    if (includeLowerThird) {
+      get().addTextClip({
+        content: `${kit.name}\n${kit.handle}`,
+        fontFamily: kit.fontFamily,
+        fontSize: 44,
+        color: kit.primaryColor,
+        bgColor: kit.accentColor,
+        bgOpacity: 0.88,
+        bgRadius: 14,
+        align: 'left',
+        animation: 'lowerThirdSlide',
+      })
+    }
+    get().notify(`Marka Kiti uygulandı (${kit.name})`)
+  },
+
+  collectPackProject: async () => {
+    if (!bridge?.collectPackProject) {
+      get().notify('Projeyi paketleme yalnızca masaüstü uygulamasında çalışır')
+      return null
+    }
+    const s = get()
+    const json = JSON.stringify(serializeProject(s.project, s.assets))
+    const res = await bridge.collectPackProject(json)
+    if (!res) return null
+    get().notify(`Proje paketlendi (${res.copiedCount} medya kopyalandı)`)
+    void bridge.showInFolder(res.projectPath)
+    return { dir: res.dir, copiedCount: res.copiedCount }
   },
 }))
 

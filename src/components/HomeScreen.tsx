@@ -1,20 +1,28 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Bot, FolderOpen, Film, Plus, Search, Trash2, Monitor, Moon, Sun } from 'lucide-react'
-import { useEditor, type AppTheme } from '../store'
-import { bridge } from '../lib/media'
+import { Bot, FolderOpen, Film, LayoutGrid, List, MonitorPlay, Plus, Search, Smartphone, Square, Trash2 } from 'lucide-react'
+import { useEditor } from '../store'
+import { bridge, importFromFiles } from '../lib/media'
 import { formatSize, relativeTime, type RecentKind } from '../lib/recents'
 import { formatAutosaveTime } from '../lib/autosave'
 import { UpdateBadge } from './UpdateDialog'
 import { useAiBridgeUI } from './AIConnectDialog'
+import { ThemePicker } from './ThemePicker'
+
+const QUICK_TEMPLATES = [
+  { id: 'yt', label: 'YouTube', ratio: '16:9', w: 1920, h: 1080, fps: 30, Icon: MonitorPlay },
+  { id: 'reels', label: 'TikTok / Reels', ratio: '9:16', w: 1080, h: 1920, fps: 30, Icon: Smartphone },
+  { id: 'square', label: 'Instagram', ratio: '1:1', w: 1080, h: 1080, fps: 30, Icon: Square },
+  { id: 'portrait', label: 'Portre Akış', ratio: '4:5', w: 1080, h: 1350, fps: 30, Icon: Smartphone },
+]
 
 export function HomeScreen() {
   const recents = useEditor((s) => s.recents)
-  const theme = useEditor((s) => s.theme)
-  const setTheme = useEditor((s) => s.setTheme)
   const toast = useEditor((s) => s.toast)
   const autosavePending = useEditor((s) => s.autosavePending)
   const [tab, setTab] = useState<RecentKind>('project')
   const [query, setQuery] = useState('')
+  const [layout, setLayout] = useState<'grid' | 'list'>('grid')
+  const [dragOver, setDragOver] = useState(false)
   const [version, setVersion] = useState('')
   const [now, setNow] = useState(() => Date.now())
 
@@ -43,8 +51,31 @@ export function HomeScreen() {
     else void st().openRecentVideo(path)
   }
 
+  const startTemplate = (w: number, h: number, fps: number, label: string) => {
+    st().newProject()
+    st().setProjectSettings({ width: w, height: h, fps, name: `${label} Proje` })
+  }
+
   return (
-    <div className="home">
+    <div
+      className={`home${dragOver ? ' home-drag-over' : ''}`}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        setDragOver(true)
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={async (e) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        setDragOver(false)
+        const files = Array.from(e.dataTransfer.files)
+        if (!files.length) return
+        st().newProject()
+        const imported = await importFromFiles(files)
+        for (const a of imported) st().addAsset(a)
+      }}
+    >
       <aside className="home-side">
         <div className="home-brand">
           <div className="logo" aria-hidden>
@@ -73,25 +104,7 @@ export function HomeScreen() {
         </button>
 
         <div className="home-side-foot">
-          <div className="theme-switch" role="group" aria-label="Arayüz Teması">
-            {(
-              [
-                { id: 'studio', label: 'Stüdyo', Icon: Monitor },
-                { id: 'light', label: 'Aydınlık', Icon: Sun },
-                { id: 'dark', label: 'Gece', Icon: Moon },
-              ] as Array<{ id: AppTheme; label: string; Icon: typeof Monitor }>
-            ).map(({ id, label, Icon }) => (
-              <button
-                key={id}
-                type="button"
-                className={theme === id ? 'active' : ''}
-                onClick={() => setTheme(id)}
-                title={`${label} teması`}
-              >
-                <Icon size={12} />
-              </button>
-            ))}
-          </div>
+          <ThemePicker direction="up" />
           <div className="home-version">
             <span>Chester {version ? `v${version}` : ''}</span>
             <UpdateBadge />
@@ -100,8 +113,28 @@ export function HomeScreen() {
       </aside>
 
       <main className="home-main">
-        <h1>Hoş geldin</h1>
-        <p className="home-sub">Bir projeye devam et ya da yeni bir video ile başla.</p>
+        <h1>Projelerim</h1>
+        <p className="home-sub">Bir şablonla hemen başla, video sürükleyip bırak ya da eski bir projeye devam et.</p>
+
+        <div className="home-templates">
+          {QUICK_TEMPLATES.map(({ id, label, ratio, w, h, fps, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              className="home-tpl-card"
+              onClick={() => startTemplate(w, h, fps, label)}
+              title={`${w}×${h} · ${fps} fps`}
+            >
+              <div className="home-tpl-icon">
+                <Icon size={18} />
+              </div>
+              <div className="home-tpl-meta">
+                <strong>{label}</strong>
+                <span>{ratio} · {w}×{h}</span>
+              </div>
+            </button>
+          ))}
+        </div>
 
         {autosavePending ? (
           <div className="home-recovery">
@@ -136,41 +169,89 @@ export function HomeScreen() {
               Videolar <em>{counts.video}</em>
             </button>
           </div>
-          <label className="home-search">
-            <Search size={13} />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={tab === 'project' ? 'Projelerde ara…' : 'Videolarda ara…'}
-              spellCheck={false}
-            />
-          </label>
+          <div className="home-toolbar-right">
+            <label className="home-search">
+              <Search size={13} />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={tab === 'project' ? 'Projelerde ara…' : 'Videolarda ara…'}
+                spellCheck={false}
+              />
+            </label>
+            <div className="home-layout-toggle" role="group" aria-label="Görünüm">
+              <button type="button" className={layout === 'grid' ? 'active' : ''} onClick={() => setLayout('grid')} title="Kart görünümü">
+                <LayoutGrid size={13} />
+              </button>
+              <button type="button" className={layout === 'list' ? 'active' : ''} onClick={() => setLayout('list')} title="Liste görünümü">
+                <List size={13} />
+              </button>
+            </div>
+          </div>
         </div>
 
-        <div className="home-table">
-          <div className="home-row head">
-            <span>Ad</span>
-            <span>Tür</span>
-            <span>Son açılış</span>
-            <span>Boyut</span>
-            <span />
-          </div>
-          {items.length === 0 ? (
+        {items.length === 0 ? (
+          <div className="home-table">
             <div className="home-empty">
               {tab === 'project' ? (
                 <>
                   <strong>Henüz proje yok</strong>
-                  <span>Yeni Proje ile başla; kaydettiğin projeler burada görünecek.</span>
+                  <span>Yukarıdaki şablonlardan biriyle başla; kaydettiğin projeler burada kart olarak listelenecek.</span>
                 </>
               ) : (
                 <>
                   <strong>Henüz video yok</strong>
-                  <span>İçe aktardığın videolar burada listelenir. “Video ile Başla” ile hemen dene.</span>
+                  <span>İçe aktardığın videolar burada listelenir. Buraya dosya sürükleyip de başlayabilirsin.</span>
                 </>
               )}
             </div>
-          ) : (
-            items.map((r) => (
+          </div>
+        ) : layout === 'grid' ? (
+          <div className="home-grid">
+            {items.map((r) => (
+              <div
+                key={r.id}
+                className="home-card"
+                role="button"
+                tabIndex={0}
+                title={r.path}
+                onClick={() => open(r.kind, r.path)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') open(r.kind, r.path)
+                }}
+              >
+                <div className={`home-card-thumb ${r.kind}`}>
+                  {r.kind === 'project' ? <FolderOpen size={24} /> : <Film size={24} />}
+                  <span className="home-card-badge">{r.kind === 'project' ? 'PROJE' : 'VİDEO'}</span>
+                </div>
+                <div className="home-card-body">
+                  <strong className="home-card-title">{r.name}</strong>
+                  <div className="home-card-meta">
+                    <span>{relativeTime(r.openedAt, now)}</span>
+                    <span>{formatSize(r.size)}</span>
+                  </div>
+                </div>
+                <div className="home-card-actions" onClick={(e) => e.stopPropagation()}>
+                  <button type="button" title="Klasörde göster" onClick={() => void bridge?.showInFolder(r.path)}>
+                    <FolderOpen size={12} />
+                  </button>
+                  <button type="button" title="Listeden kaldır" onClick={() => st().forgetRecent(r.id)}>
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="home-table">
+            <div className="home-row head">
+              <span>Ad</span>
+              <span>Tür</span>
+              <span>Son açılış</span>
+              <span>Boyut</span>
+              <span />
+            </div>
+            {items.map((r) => (
               <div
                 key={r.id}
                 className="home-row item"
@@ -198,9 +279,9 @@ export function HomeScreen() {
                   </button>
                 </span>
               </div>
-            ))
-          )}
-        </div>
+            ))}
+          </div>
+        )}
       </main>
 
       {toast ? <div className="toast">{toast.text}</div> : null}

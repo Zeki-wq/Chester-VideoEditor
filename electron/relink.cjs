@@ -3,7 +3,7 @@ const path = require('node:path')
 
 const RELINK_EXT = new Set([
   'mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'ogv',
-  'mp3', 'wav', 'm4a', 'aac', 'ogg', 'oga', 'flac', 'opus',
+  'mp3', 'wav', 'm4a', 'm4b', 'aac', 'ogg', 'oga', 'flac', 'opus', 'weba', 'wma',
   'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif',
 ])
 

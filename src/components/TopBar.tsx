@@ -11,26 +11,22 @@ import {
   Home,
   LayoutPanelLeft,
   Maximize2,
-  Monitor,
-  Moon,
   Redo2,
   Save,
   Sliders,
-  Sun,
   Undo2,
 } from 'lucide-react'
-import { useEditor, type AppTheme, type DrawerKind } from '../store'
+import { useEditor, type DrawerKind } from '../store'
 import { IconButton } from './ui'
 import { UpdateBadge } from './UpdateDialog'
 import { useAiBridgeUI } from './AIConnectDialog'
+import { ThemePicker } from './ThemePicker'
 
 export function TopBar({ onExport, onHelp }: { onExport: () => void; onHelp: () => void }) {
   const project = useEditor((s) => s.project)
   const setProjectSettings = useEditor((s) => s.setProjectSettings)
   const workspaceMode = useEditor((s) => s.workspaceMode)
   const setWorkspaceMode = useEditor((s) => s.setWorkspaceMode)
-  const theme = useEditor((s) => s.theme)
-  const setTheme = useEditor((s) => s.setTheme)
   const drawer = useEditor((s) => s.drawer)
   const maximized = useEditor((s) => s.maximized)
   const canUndo = useEditor((s) => s.history.length > 0)
@@ -183,25 +179,7 @@ export function TopBar({ onExport, onHelp }: { onExport: () => void; onHelp: () 
             </div>
           ) : null}
         </div>
-        <div className="theme-switch" role="group" aria-label="Arayüz Teması" title="Arayüz Teması">
-          {(
-            [
-              { id: 'studio', label: 'Stüdyo', Icon: Monitor },
-              { id: 'light', label: 'Aydınlık', Icon: Sun },
-              { id: 'dark', label: 'Gece', Icon: Moon },
-            ] as Array<{ id: AppTheme; label: string; Icon: typeof Monitor }>
-          ).map(({ id, label, Icon }) => (
-            <button
-              key={id}
-              type="button"
-              className={theme === id ? 'active' : ''}
-              onClick={() => setTheme(id)}
-              title={`${label} teması`}
-            >
-              <Icon size={12} />
-            </button>
-          ))}
-        </div>
+        <ThemePicker direction="down" compact />
         <UpdateBadge />
         <button
           type="button"

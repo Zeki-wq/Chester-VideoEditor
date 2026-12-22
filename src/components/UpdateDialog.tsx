@@ -1,4 +1,4 @@
-import { ArrowDownCircle, CheckCircle2, RefreshCw, RotateCw, Sparkles, AlertTriangle } from 'lucide-react'
+import { ArrowDownCircle, CheckCircle2, ExternalLink, RefreshCw, RotateCw, Sparkles, AlertTriangle } from 'lucide-react'
 import { Modal } from './ui'
 import { useUpdater } from '../lib/update'
 
@@ -18,7 +18,7 @@ export function UpdateBadge() {
       type="button"
       className={`update-badge${hasUpdate ? ' hot' : ''}${state.status === 'downloaded' ? ' ready' : ''}`}
       onClick={() => setDialogOpen(true)}
-      title="Sürüm ve güncelleme durumu"
+      title="Sürüm ve güncelleme kontrolü"
     >
       {state.status === 'downloaded' ? (
         <RotateCw size={12} />
@@ -32,6 +32,15 @@ export function UpdateBadge() {
   )
 }
 
+function formatCheckedAt(ts?: number) {
+  if (!ts) return ''
+  try {
+    return new Date(ts).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
+  } catch {
+    return ''
+  }
+}
+
 export function UpdateDialog() {
   const open = useUpdater((s) => s.dialogOpen)
   const setOpen = useUpdater((s) => s.setDialogOpen)
@@ -39,6 +48,8 @@ export function UpdateDialog() {
   const check = useUpdater((s) => s.check)
   const download = useUpdater((s) => s.download)
   const install = useUpdater((s) => s.install)
+  const openRelease = useUpdater((s) => s.openRelease)
+  const checkedLabel = formatCheckedAt(state.lastCheckedAt)
 
   return (
     <Modal open={open} onClose={() => setOpen(false)} title="Chester Güncelleme" width={460}>
@@ -47,13 +58,19 @@ export function UpdateDialog() {
           <span>Mevcut sürüm</span>
           <strong>v{state.currentVersion || '3.1.0'}</strong>
         </div>
+        {checkedLabel ? (
+          <div className="update-ver-row">
+            <span>Son kontrol</span>
+            <strong>{checkedLabel}</strong>
+          </div>
+        ) : null}
 
         {state.status === 'dev' && (
           <div className="update-box info">
             <Sparkles size={16} />
             <div>
               <strong>Geliştirici modundasın</strong>
-              <p>Otomatik güncelleme yalnızca paketlenmiş kurulum (.exe) sürümünde GitHub Releases üzerinden çalışır.</p>
+              <p>“Kontrol Et” ile GitHub Releases üzerinden yeni sürüm olup olmadığını yine de denetleyebilirsin.</p>
             </div>
           </div>
         )}
@@ -73,7 +90,7 @@ export function UpdateDialog() {
             <RefreshCw size={16} className="spin" />
             <div>
               <strong>Güncellemeler denetleniyor…</strong>
-              <p>Sunucu ile bağlantı kuruluyor.</p>
+              <p>GitHub Releases ile bağlantı kuruluyor.</p>
             </div>
           </div>
         )}
@@ -93,7 +110,11 @@ export function UpdateDialog() {
             <ArrowDownCircle size={16} />
             <div>
               <strong>Yeni sürüm bulundu: v{state.version}</strong>
-              <p>İndirip kurmak için aşağıdaki düğmeye tıkla.</p>
+              <p>
+                {state.downloadUrl
+                  ? 'Kurulum dosyasını indirmek için aşağıdaki düğmeye tıkla.'
+                  : 'İndirip kurmak için aşağıdaki düğmeye tıkla.'}
+              </p>
             </div>
           </div>
         )}
@@ -141,6 +162,11 @@ export function UpdateDialog() {
           <button type="button" className="btn-ghost" onClick={() => setOpen(false)}>
             Kapat
           </button>
+          {state.status === 'available' && state.releaseUrl ? (
+            <button type="button" className="btn-ghost" onClick={() => void openRelease()}>
+              <ExternalLink size={13} /> Sürüm Sayfası
+            </button>
+          ) : null}
           {state.status === 'available' ? (
             <button type="button" className="btn-primary" onClick={() => void download()}>
               <ArrowDownCircle size={14} /> İndir

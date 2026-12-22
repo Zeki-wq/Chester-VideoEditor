@@ -8,6 +8,7 @@ import { ExportDialog } from './components/ExportDialog'
 import { HomeScreen } from './components/HomeScreen'
 import { UpdateDialog } from './components/UpdateDialog'
 import { AIConnectDialog, useAiBridgeUI } from './components/AIConnectDialog'
+import { CommandPalette } from './components/CommandPalette'
 import { DrawerHost } from './components/DrawerHost'
 import { Modal } from './components/ui'
 import { useEditor, type MaximizePanel } from './store'
@@ -24,6 +25,7 @@ const FONT_EXT = ['ttf', 'otf', 'woff', 'woff2']
 
 export default function App() {
   const [exportOpen, setExportOpen] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
   const [showHelp, setShowHelp] = useState(false)
   const [dragging, setDragging] = useState(false)
   const dragDepth = useRef(0)
@@ -135,6 +137,11 @@ export default function App() {
           else st.groupSelected()
           return
         }
+        if (key === 'k') {
+          e.preventDefault()
+          setPaletteOpen((v) => !v)
+          return
+        }
         return
       }
 
@@ -172,6 +179,10 @@ export default function App() {
         case 'KeyY':
           e.preventDefault()
           st.setTool('slip')
+          break
+        case 'KeyR':
+          e.preventDefault()
+          st.setTool('stretch')
           break
         case 'KeyJ':
           e.preventDefault()
@@ -522,6 +533,14 @@ export default function App() {
               <kbd>Shift + `</kbd>
             </div>
             <div className="help-row">
+              <span>Hızlı komut çubuğu</span>
+              <kbd>Ctrl + K</kbd>
+            </div>
+            <div className="help-row">
+              <span>Rate Stretch aracı</span>
+              <kbd>R</kbd>
+            </div>
+            <div className="help-row">
               <span>Kısayol listesi</span>
               <kbd>Shift + ?</kbd>
             </div>
@@ -537,6 +556,7 @@ export default function App() {
         </div>
       </Modal>
 
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onExport={() => setExportOpen(true)} />
       {toast ? <div className="toast">{toast.text}</div> : null}
       {dragging ? (
         <div className="drop-overlay">

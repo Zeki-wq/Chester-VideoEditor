@@ -5,7 +5,7 @@ import type { SpeedPoint } from './lib/speedRamp'
 export type AssetKind = 'video' | 'audio' | 'image'
 export type TrackType = 'video' | 'audio' | 'text'
 export type ClipType = 'video' | 'image' | 'audio' | 'text' | 'adjustment'
-export type Tool = 'select' | 'razor' | 'ripple' | 'slip'
+export type Tool = 'select' | 'razor' | 'ripple' | 'slip' | 'stretch'
 export type WorkspaceMode = 'express' | 'pro'
 
 export interface Marker {
@@ -569,6 +569,8 @@ export interface AudioFx {
   eqMid: number
   eqHigh: number
   compressor: number
+  denoise?: number
+  voiceEnhance?: boolean
 }
 
 export interface TextProps {
@@ -697,6 +699,18 @@ export interface Clip {
   audioFx?: AudioFx
   /** Gruplanmış kliplerin ortak kimliği. */
   groupId?: string
+  /** Yüz/plaka/özel bilgi gizleme (sansür) kutuları. */
+  privacyBoxes?: PrivacyBox[]
+}
+
+export interface PrivacyBox {
+  id: string
+  x: number
+  y: number
+  width: number
+  height: number
+  mode: 'blur' | 'pixelate'
+  amount: number
 }
 
 export interface Track {
@@ -725,12 +739,29 @@ export interface Sequence {
   outPoint?: number | null
 }
 
+export type WatermarkPosition = 'tl' | 'tr' | 'bl' | 'br' | 'center'
+
+export interface WatermarkConfig {
+  enabled: boolean
+  kind: 'text' | 'image'
+  text: string
+  imageUrl?: string
+  position: WatermarkPosition
+  opacity: number
+  scale: number
+  margin: number
+  color: string
+  rotation: number
+  tiled: boolean
+}
+
 export interface Project {
   name: string
   width: number
   height: number
   fps: number
   background: string
+  blurBackground?: boolean
   masterVolume: number
   tracks: Track[]
   clips: Clip[]
@@ -739,6 +770,7 @@ export interface Project {
   outPoint?: number | null
   sequences?: Sequence[]
   activeSequenceId?: string
+  watermark?: WatermarkConfig
 }
 
 export interface SavedProject {
@@ -835,12 +867,41 @@ export const DEFAULT_AUDIO_FX: AudioFx = {
   eqMid: 0,
   eqHigh: 0,
   compressor: 0,
+  denoise: 0,
+  voiceEnhance: false,
+}
+
+export const DEFAULT_WATERMARK: WatermarkConfig = {
+  enabled: false,
+  kind: 'text',
+  text: 'Chester',
+  position: 'br',
+  opacity: 0.65,
+  scale: 1,
+  margin: 0.04,
+  color: '#ffffff',
+  rotation: 0,
+  tiled: false,
 }
 
 export function projectDuration(project: Project): number {
   let end = 0
   for (const clip of project.clips) end = Math.max(end, clip.start + clip.duration)
   return end
+}
+
+/** Kliplerin kapladığı gerçek başlangıç-bitiş aralığını döner (baştaki boşluk hariç). */
+export function projectContentRange(project: Project): { start: number; end: number; duration: number } {
+  if (!project.clips.length) return { start: 0, end: 0, duration: 0 }
+  let start = Infinity
+  let end = 0
+  for (const clip of project.clips) {
+    if (clip.duration <= 0) continue
+    start = Math.min(start, Math.max(0, clip.start))
+    end = Math.max(end, clip.start + clip.duration)
+  }
+  if (!Number.isFinite(start) || end <= start) return { start: 0, end: 0, duration: 0 }
+  return { start, end, duration: end - start }
 }
 
 export function isVisualClip(clip: Clip): boolean {

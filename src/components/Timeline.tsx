@@ -10,16 +10,19 @@ import {
   Eye,
   EyeOff,
   Film,
+  Gauge,
   Layers,
   Lock,
   Magnet,
   Maximize,
+  Mic,
   MousePointer2,
   MoveHorizontal,
   Music,
   Plus,
   Redo2,
   Scissors,
+  Square,
   Trash2,
   Type,
   Undo2,
@@ -33,6 +36,7 @@ import { useEditor } from '../store'
 import { projectDuration, type Asset, type Clip, type Track } from '../types'
 import { clamp, formatTime } from '../lib/time'
 import { cachedBuffer, ensureAudioBuffer } from '../lib/audio'
+import { buildAsset } from '../lib/media'
 import { getCachedFilmstrip, requestFilmstrip } from '../lib/filmstrip'
 import { getLiveTime, onLiveTime } from '../lib/playbackBus'
 import { IconButton } from './ui'
@@ -365,6 +369,91 @@ export function Timeline() {
     }
   }, [menu])
 
+  const [recording, setRecording] = useState(false)
+  const [recSec, setRecSec] = useState(0)
+  const recorderRef = useRef<MediaRecorder | null>(null)
+  const recStreamRef = useRef<MediaStream | null>(null)
+  const recTimerRef = useRef<number | null>(null)
+  const recStartPlayheadRef = useRef(0)
+
+  useEffect(() => {
+    return () => {
+      if (recTimerRef.current !== null) window.clearInterval(recTimerRef.current)
+      try {
+        recorderRef.current?.stop()
+      } catch {}
+      recStreamRef.current?.getTracks().forEach((t) => t.stop())
+    }
+  }, [])
+
+  const toggleVoiceover = async () => {
+    const st = useEditor.getState()
+    if (recording && recorderRef.current) {
+      try {
+        recorderRef.current.stop()
+      } catch {}
+      return
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      st.notify('Mikrofon kaydı bu ortamda desteklenmiyor')
+      return
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      recStreamRef.current = stream
+      const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : MediaRecorder.isTypeSupported('audio/webm')
+          ? 'audio/webm'
+          : ''
+      const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream)
+      const chunks: BlobPart[] = []
+      recStartPlayheadRef.current = st.playhead
+      st.setPlaying(false)
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data)
+      }
+      recorder.onstop = async () => {
+        if (recTimerRef.current !== null) {
+          window.clearInterval(recTimerRef.current)
+          recTimerRef.current = null
+        }
+        stream.getTracks().forEach((t) => t.stop())
+        recStreamRef.current = null
+        recorderRef.current = null
+        setRecording(false)
+        setRecSec(0)
+        if (!chunks.length) return
+        const blob = new Blob(chunks, { type: mime || 'audio/webm' })
+        const url = URL.createObjectURL(blob)
+        const name = `Seslendirme ${new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).replace(/:/g, '-')}.webm`
+        try {
+          const asset = await buildAsset({ name, url, size: blob.size })
+          const cur = useEditor.getState()
+          cur.addAsset(asset)
+          const added = useEditor.getState().project.clips.at(-1)
+          if (added && added.assetId === asset.id) {
+            useEditor.getState().updateClip(added.id, { start: Math.max(0, recStartPlayheadRef.current) }, false)
+          }
+          useEditor.getState().notify('Seslendirme eklendi')
+        } catch {
+          URL.revokeObjectURL(url)
+          useEditor.getState().notify('Seslendirme kaydedilemedi')
+        }
+      }
+
+      recorderRef.current = recorder
+      recorder.start()
+      setRecording(true)
+      setRecSec(0)
+      recTimerRef.current = window.setInterval(() => setRecSec((s) => s + 1), 1000)
+      st.notify('Seslendirme kaydı başladı — bitirmek için tekrar tıkla')
+    } catch {
+      st.notify('Mikrofon izni alınamadı')
+    }
+  }
+
   const duration = projectDuration(project)
   const contentW = Math.max((duration + 8) * zoom, 900)
   const assetMap = useMemo(() => new Map(assets.map((a) => [a.id, a])), [assets])
@@ -475,7 +564,12 @@ export function Timeline() {
     const wasSelected = st.selected.includes(clip.id)
     if (e.shiftKey) st.selectClip(clip.id, true)
     else if (!wasSelected) st.selectClip(clip.id, false)
-    st.pushHistory(true)
+    let pushedHistory = false
+    const ensureHistory = () => {
+      if (pushedHistory) return
+      pushedHistory = true
+      useEditor.getState().pushHistory(true)
+    }
 
     const zoomNow = st.zoom
     const orig = { start: clip.start, duration: clip.duration, inPoint: clip.inPoint, trackId: clip.trackId }
@@ -506,6 +600,8 @@ export function Timeline() {
     const activeTool = st.tool
 
     const onMove = (ev: PointerEvent) => {
+      if (Math.abs(ev.clientX - startX) < 2 && !pushedHistory) return
+      ensureHistory()
       const state = useEditor.getState()
       const dx = (ev.clientX - startX) / zoomNow
       const threshold = 9 / zoomNow
@@ -580,6 +676,18 @@ export function Timeline() {
         return
       }
 
+      if (activeTool === 'stretch' && (clip.type === 'video' || clip.type === 'audio')) {
+        const minStretchDur = Math.max(0.1, (orig.duration * (clip.speed || 1)) / 8)
+        const maxStretchDur = Math.min(3600, (orig.duration * (clip.speed || 1)) / 0.125)
+        let stretchedDur = clamp(orig.duration + dx, minStretchDur, maxStretchDur)
+        if (snapEnabled) {
+          const snapped = snapTo(orig.start + stretchedDur, targets, threshold)
+          stretchedDur = clamp(snapped - orig.start, minStretchDur, maxStretchDur)
+        }
+        const nextSpeed = clamp(Number(((clip.speed || 1) * (orig.duration / stretchedDur)).toFixed(3)), 0.125, 8)
+        state.updateClip(clip.id, { duration: stretchedDur, speed: nextSpeed }, false)
+        return
+      }
       const maxDur =
         asset && (clip.type === 'video' || clip.type === 'audio')
           ? Math.max(0.1, (maxSource - orig.inPoint) / Math.max(0.01, clip.speed))
@@ -845,7 +953,24 @@ export function Timeline() {
             >
               <MoveHorizontal size={15} />
             </button>
+            <button
+              type="button"
+              className={tool === 'stretch' ? 'active' : ''}
+              title="Rate Stretch aracı (R) — sağ kenarı sürükleyerek hız/süreyi ayarlar"
+              onClick={() => useEditor.getState().setTool('stretch')}
+            >
+              <Gauge size={15} />
+            </button>
           </div>
+          <span className="tl-sep" />
+          <IconButton
+            label={recording ? `Kaydı durdur (${recSec}s)` : 'Seslendirme'}
+            title={recording ? `Seslendirme kaydını durdur (${recSec} sn)` : 'Mikrofonla doğrudan seslendirme kaydet'}
+            active={recording}
+            onClick={() => void toggleVoiceover()}
+          >
+            {recording ? <Square size={13} fill="currentColor" /> : <Mic size={14} />}
+          </IconButton>
           <span className="tl-sep" />
           <IconButton
             label="Giriş (I)"
@@ -897,6 +1022,23 @@ export function Timeline() {
             onClick={() => useEditor.getState().splitAtPlayhead()}
           >
             <Scissors size={15} />
+          </IconButton>
+          <IconButton
+            label="Sesi ayır"
+            title="Seçili video klibinin sesini ayrı ses kanalına ayır"
+            onClick={() => {
+              const st = useEditor.getState()
+              const vid =
+                st.project.clips.find((c) => st.selected.includes(c.id) && c.type === 'video') ??
+                st.project.clips.find((c) => c.type === 'video')
+              if (!vid) {
+                st.notify('Ses ayrılacak video klibi seç')
+                return
+              }
+              st.detachAudio(vid.id)
+            }}
+          >
+            <Volume2 size={15} />
           </IconButton>
           <IconButton
             label="Çoğalt"
@@ -1006,6 +1148,10 @@ export function Timeline() {
             ) : tool === 'slip' ? (
               <>
                 <MoveHorizontal size={12} /> Slip: klibin iç karelerini kaydır
+              </>
+            ) : tool === 'stretch' ? (
+              <>
+                <Gauge size={12} /> Rate Stretch: sağ kenardan hızı ayarla
               </>
             ) : (
               <>
@@ -1229,7 +1375,48 @@ export function Timeline() {
               setMenu(null)
             }}
           >
-            <Volume2 size={14} /> Sesi ayır
+            <Volume2 size={14} /> Sesi videodan ayır
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              useEditor.getState().applyJLCut(menu.clipId, 'j', 0.5)
+              setMenu(null)
+            }}
+          >
+            <ArrowLeftRight size={14} /> J-Cut uygula (0.5s)
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              useEditor.getState().applyJLCut(menu.clipId, 'l', 0.5)
+              setMenu(null)
+            }}
+          >
+            <ArrowLeftRight size={14} /> L-Cut uygula (0.5s)
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              void useEditor.getState().freezeFrameAtPlayhead(2)
+              setMenu(null)
+            }}
+          >
+            <Film size={14} /> Kare dondur (2 sn)
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              useEditor.getState().setSelection([menu.clipId])
+              void useEditor.getState().detectScenesForSelected('split')
+              setMenu(null)
+            }}
+          >
+            <Scissors size={14} /> Sahneleri otomatik böl
           </button>
           <button
             type="button"

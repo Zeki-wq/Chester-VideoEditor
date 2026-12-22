@@ -55,7 +55,7 @@ export function ensureAudioBuffer(asset: Asset): Promise<AudioBuffer | null> {
 
   const job = (async () => {
     try {
-      if (!decodeCtx) decodeCtx = new AudioContext()
+      if (!decodeCtx || decodeCtx.state === 'closed') decodeCtx = new AudioContext()
       const res = await fetch(asset.url)
       if (!res.ok) throw new Error('Ses verisi alınamadı')
       const bytes = await res.arrayBuffer()
@@ -242,12 +242,16 @@ export function connectAudioFx(
   const eqMid = clamp(fx.eqMid ?? 0, -24, 24)
   const eqHigh = clamp(fx.eqHigh ?? 0, -24, 24)
   const comp = clamp(fx.compressor ?? 0, 0, 1)
+  const denoise = clamp(fx.denoise ?? 0, 0, 1)
+  const voiceEnhance = !!fx.voiceEnhance
 
   if (
     Math.abs(eqLow) < 0.01 &&
     Math.abs(eqMid) < 0.01 &&
     Math.abs(eqHigh) < 0.01 &&
-    comp <= 0.01
+    comp <= 0.01 &&
+    denoise <= 0.01 &&
+    !voiceEnhance
   ) {
     input.connect(output)
     return []
@@ -255,6 +259,52 @@ export function connectAudioFx(
 
   const created: AudioNode[] = []
   let tail: AudioNode = input
+
+  if (denoise > 0.01) {
+    const rumbleCut = ctx.createBiquadFilter()
+    rumbleCut.type = 'highpass'
+    rumbleCut.frequency.value = 60 + denoise * 85
+    rumbleCut.Q.value = 0.7
+    tail.connect(rumbleCut)
+    tail = rumbleCut
+    created.push(rumbleCut)
+
+    const hissCut = ctx.createBiquadFilter()
+    hissCut.type = 'lowpass'
+    hissCut.frequency.value = 14500 - denoise * 7000
+    hissCut.Q.value = 0.65
+    tail.connect(hissCut)
+    tail = hissCut
+    created.push(hissCut)
+  }
+
+  if (voiceEnhance) {
+    const hp = ctx.createBiquadFilter()
+    hp.type = 'highpass'
+    hp.frequency.value = 85
+    hp.Q.value = 0.7
+    tail.connect(hp)
+    tail = hp
+    created.push(hp)
+
+    const mudCut = ctx.createBiquadFilter()
+    mudCut.type = 'peaking'
+    mudCut.frequency.value = 260
+    mudCut.Q.value = 1.4
+    mudCut.gain.value = -3.0
+    tail.connect(mudCut)
+    tail = mudCut
+    created.push(mudCut)
+
+    const presence = ctx.createBiquadFilter()
+    presence.type = 'peaking'
+    presence.frequency.value = 2900
+    presence.Q.value = 1.1
+    presence.gain.value = 3.5
+    tail.connect(presence)
+    tail = presence
+    created.push(presence)
+  }
 
   const low = ctx.createBiquadFilter()
   low.type = 'lowshelf'
@@ -585,7 +635,57 @@ export class AudioEngine {
     }
   }
 
+  private scrubTimer: number | null = null
+  private lastScrubAt = 0
+
+  scrub(project: Project, assets: Asset[], fromTime: number, grainSec = 0.07): void {
+    const now = performance.now()
+    if (now - this.lastScrubAt < 45) return
+    this.lastScrubAt = now
+    const hasCached = assets.some((a) => a.hasAudio && !!cachedBuffer(a.id))
+    if (!hasCached) return
+
+    const plans = buildPlans(project, assets, fromTime)
+    if (!plans.length) return
+
+    const ctx = this.context()
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {})
+    }
+    this.stop()
+    const base = ctx.currentTime + 0.008
+    for (const plan of plans) {
+      if (plan.when > grainSec) continue
+      const clippedDur = Math.min(plan.duration, Math.max(0.02, grainSec - plan.when))
+      try {
+        const node = schedulePlan(
+          ctx,
+          this.master!,
+          {
+            ...plan,
+            duration: clippedDur,
+            fadeInRemaining: Math.min(plan.fadeInRemaining, 0.012),
+            fadeOutAt: Math.max(0, clippedDur - 0.016),
+            fadeOutDur: 0.016,
+            duckIntervals: undefined,
+          },
+          base,
+        )
+        this.nodes.push(node)
+      } catch {}
+    }
+    if (this.scrubTimer !== null) window.clearTimeout(this.scrubTimer)
+    this.scrubTimer = window.setTimeout(() => {
+      this.scrubTimer = null
+      this.stop()
+    }, Math.round(grainSec * 1000) + 45)
+  }
+
   stop(): void {
+    if (this.scrubTimer !== null) {
+      window.clearTimeout(this.scrubTimer)
+      this.scrubTimer = null
+    }
     this.token += 1
     for (const n of this.nodes) {
       try {

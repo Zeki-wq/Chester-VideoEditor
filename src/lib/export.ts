@@ -8,7 +8,7 @@ import { bridge } from './media'
 const tick = (ms = 0) => new Promise<void>((r) => setTimeout(r, ms))
 const MB = 1024 * 1024
 
-export type ExportFormat = 'mp4' | 'prores422' | 'prores4444' | 'pngseq' | 'wav'
+export type ExportFormat = 'mp4' | 'h265' | 'webm' | 'gif' | 'prores422' | 'prores4444' | 'pngseq' | 'wav'
 
 export interface ExportSettings {
   width: number
@@ -417,7 +417,7 @@ async function exportFrames(
   project: Project,
   assets: Asset[],
   settings: ExportSettings,
-  format: 'prores422' | 'prores4444' | 'pngseq',
+  format: 'prores422' | 'prores4444' | 'pngseq' | 'h265' | 'webm' | 'gif',
   onProgress: (p: ExportProgress) => void,
   isCancelled: () => boolean,
 ): Promise<ExportResult> {
@@ -446,11 +446,13 @@ async function exportFrames(
   await media.whenReady(assets)
   if (isCancelled()) throw new ExportCancelled()
 
-  onProgress({ phase: 'audio', ratio: 0.01, frame: 0, totalFrames, eta: 0, message: 'Ses miksleniyor...' })
-  const audioBuffer = await renderMix(project, assets, duration, 48000, rangeStart)
-  if (isCancelled()) throw new ExportCancelled()
-
-  const audioData = audioBuffer ? new Uint8Array(audioBufferToWav(audioBuffer)) : undefined
+  let audioData: Uint8Array | undefined
+  if (format !== 'gif' && format !== 'pngseq') {
+    onProgress({ phase: 'audio', ratio: 0.01, frame: 0, totalFrames, eta: 0, message: 'Ses miksleniyor...' })
+    const audioBuffer = await renderMix(project, assets, duration, 48000, rangeStart)
+    if (isCancelled()) throw new ExportCancelled()
+    audioData = audioBuffer ? new Uint8Array(audioBufferToWav(audioBuffer)) : undefined
+  }
   const sessionId = await bridge.ffmpegStart({
     outputPath: settings.filename,
     width,
@@ -494,7 +496,16 @@ async function exportFrames(
       frame: totalFrames,
       totalFrames,
       eta: 0,
-      message: format === 'pngseq' ? 'PNG kareleri yazılıyor...' : 'ProRes dosyası tamamlanıyor...',
+      message:
+        format === 'pngseq'
+          ? 'PNG kareleri yazılıyor...'
+          : format === 'gif'
+            ? 'GIF paleti oluşturuluyor...'
+            : format === 'webm'
+              ? 'WebM dosyası tamamlanıyor...'
+              : format === 'h265'
+                ? 'H.265 MP4 tamamlanıyor...'
+                : 'ProRes dosyası tamamlanıyor...',
     })
     const res = await bridge.ffmpegFinish(sessionId)
     closed = true

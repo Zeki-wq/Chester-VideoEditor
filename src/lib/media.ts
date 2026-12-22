@@ -13,6 +13,8 @@ export interface Bridge {
   chooseExportPath(name: string, kind: ExportTarget): Promise<string | null>
   relinkFolder(): Promise<Array<{ name: string; path: string; size?: number }>>
   createProxy?: (sourcePath: string) => Promise<{ path: string; url: string }>
+  whisperAvailable?: () => Promise<{ available: boolean; binary: string }>
+  transcribeCaptions?: (opts: { sourcePath: string; language?: string; model?: string }) => Promise<{ segments?: Array<{ start: number; end: number; text: string }> }>
   writeFileBuffer(p: string, data: Uint8Array): Promise<boolean>
   ffmpegAvailable(): Promise<boolean>
   ffmpegStart(opts: FfmpegStartOptions): Promise<string>
@@ -24,6 +26,7 @@ export interface Bridge {
   writeEnd(p: string): Promise<boolean>
   writeAbort(p: string): Promise<boolean>
   saveProject(json: string): Promise<string | null>
+  collectPackProject?(json: string): Promise<{ ok: boolean; dir: string; projectPath: string; copiedCount: number; skippedCount: number } | null>
   openProject(): Promise<{ path: string; data: string } | null>
   readProject?(p: string): Promise<{ path: string; data: string; size: number; mtimeMs: number } | null>
   fileStat?(p: string): Promise<{ exists: boolean; size: number; mtimeMs: number }>
@@ -33,19 +36,78 @@ export interface Bridge {
   updateCheck?: () => Promise<{ ok: boolean; reason?: string; state?: import('./update').UpdateState }>
   updateDownload?: () => Promise<{ ok: boolean; reason?: string; state?: import('./update').UpdateState }>
   updateInstall?: () => Promise<boolean>
+  updateOpenRelease?: () => Promise<boolean>
   onUpdateStatus?: (cb: (state: import('./update').UpdateState) => void) => () => void
-  aiInfo?: () => Promise<{ enabled: boolean; port: number; url: string; bridgePath: string; mcpScriptPath: string }>
-  aiEnable?: () => Promise<{ enabled: boolean; port: number; url: string; bridgePath: string; mcpScriptPath: string }>
-  aiDisable?: () => Promise<{ enabled: boolean; port: number; url: string; bridgePath: string; mcpScriptPath: string }>
-  aiProviderConfig?: () => Promise<{ provider: 'openai' | 'anthropic' | 'local'; model: string; baseUrl: string; hasApiKey: boolean }>
+  aiInfo?: () => Promise<{
+    enabled: boolean
+    port: number
+    url: string
+    bridgePath: string
+    mcpScriptPath: string
+    nodeAvailable?: boolean
+    spawnCommand?: string
+    spawnArgs?: string[]
+    spawnEnv?: Record<string, string>
+    installedClients?: Record<string, boolean>
+  }>
+  aiEnable?: () => Promise<{
+    enabled: boolean
+    port: number
+    url: string
+    bridgePath: string
+    mcpScriptPath: string
+    nodeAvailable?: boolean
+    spawnCommand?: string
+    spawnArgs?: string[]
+    spawnEnv?: Record<string, string>
+    installedClients?: Record<string, boolean>
+  }>
+  aiDisable?: () => Promise<{
+    enabled: boolean
+    port: number
+    url: string
+    bridgePath: string
+    mcpScriptPath: string
+    nodeAvailable?: boolean
+    spawnCommand?: string
+    spawnArgs?: string[]
+    spawnEnv?: Record<string, string>
+    installedClients?: Record<string, boolean>
+  }>
+  aiInstallClient?: (target: string) => Promise<{
+    ok: boolean
+    updated: Array<{ client: string; path: string }>
+    info: {
+      enabled: boolean
+      port: number
+      url: string
+      bridgePath: string
+      mcpScriptPath: string
+      nodeAvailable?: boolean
+      spawnCommand?: string
+      spawnArgs?: string[]
+      spawnEnv?: Record<string, string>
+      installedClients?: Record<string, boolean>
+    }
+  }>
+  aiTestBridge?: () => Promise<{
+    ok: boolean
+    latencyMs: number
+    url: string
+    bridgePath: string
+    projectName: string
+    clipCount: number
+  }>
+  aiProviderConfig?: () => Promise<{ provider: 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'local'; model: string; baseUrl: string; hasApiKey: boolean }>
   aiProviderSave?: (config: {
-    provider: 'openai' | 'anthropic' | 'local'
+    provider: 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'local'
     model: string
     baseUrl: string
     apiKey?: string
     clearApiKey?: boolean
-  }) => Promise<{ provider: 'openai' | 'anthropic' | 'local'; model: string; baseUrl: string; hasApiKey: boolean }>
+  }) => Promise<{ provider: 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'local'; model: string; baseUrl: string; hasApiKey: boolean }>
   aiProviderChat?: (input: { messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> }) => Promise<{ text: string; provider: string; model: string }>
+  aiProviderTest?: () => Promise<{ ok: boolean; latencyMs: number; provider: string; model: string; sample: string }>
   onAiInvoke?: (cb: (req: { id: string; method: string; params: Record<string, unknown> }) => void) => () => void
   sendAiResult?: (payload: { id: string; ok: boolean; result?: unknown; error?: string }) => void
 }
@@ -54,7 +116,7 @@ export const bridge: Bridge | undefined = (window as unknown as { kurgu?: Bridge
 export const isDesktop = !!bridge?.isDesktop
 
 const VIDEO_EXT = ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'ogv']
-const AUDIO_EXT = ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'oga', 'flac', 'opus']
+const AUDIO_EXT = ['mp3', 'wav', 'm4a', 'm4b', 'aac', 'ogg', 'oga', 'flac', 'opus', 'weba', 'wma']
 const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif']
 
 export function kindFromName(name: string): AssetKind {
@@ -117,6 +179,7 @@ function loadVideoMetadata(url: string): Promise<{ duration: number; width: numb
 }
 
 export function captureThumbnail(url: string, duration: number, kind: AssetKind): Promise<string | undefined> {
+  if (kind === 'audio') return Promise.resolve(undefined)
   return new Promise((resolve) => {
     const W = 320
     const H = 180
@@ -175,14 +238,51 @@ export function captureThumbnail(url: string, duration: number, kind: AssetKind)
   })
 }
 
-function loadAudioDuration(url: string): Promise<number> {
-  return new Promise((resolve) => {
+async function decodeAudioDurationFallback(url: string): Promise<number> {
+  let ctx: AudioContext | null = null
+  try {
+    const res = await fetch(url)
+    if (!res.ok) return 0
+    const bytes = await res.arrayBuffer()
+    ctx = new AudioContext()
+    const buf = await ctx.decodeAudioData(bytes)
+    return isFinite(buf.duration) && buf.duration > 0 ? buf.duration : 0
+  } catch {
+    return 0
+  } finally {
+    if (ctx) {
+      try {
+        await ctx.close()
+      } catch {}
+    }
+  }
+}
+
+async function loadAudioDuration(url: string): Promise<number> {
+  const fromElement = await new Promise<number>((resolve) => {
     const a = document.createElement('audio')
     a.preload = 'metadata'
-    a.onloadedmetadata = () => resolve(isFinite(a.duration) ? a.duration : 0)
-    a.onerror = () => resolve(0)
+    a.crossOrigin = 'anonymous'
+    let settled = false
+    const finish = (d: number) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      a.onloadedmetadata = null
+      a.onerror = null
+      try {
+        a.removeAttribute('src')
+        a.load()
+      } catch {}
+      resolve(isFinite(d) && d > 0 ? d : 0)
+    }
+    const timer = setTimeout(() => finish(0), 5000)
+    a.onloadedmetadata = () => finish(a.duration)
+    a.onerror = () => finish(0)
     a.src = url
   })
+  if (fromElement > 0) return fromElement
+  return decodeAudioDurationFallback(url)
 }
 
 export interface ImportSource {
@@ -193,14 +293,14 @@ export interface ImportSource {
 }
 
 /** Dışa aktarma hedef türü — kaydetme diyaloğunun filtresini belirler. */
-export type ExportTarget = 'mp4' | 'mov' | 'wav' | 'pngseq'
+export type ExportTarget = 'mp4' | 'mov' | 'webm' | 'gif' | 'wav' | 'pngseq'
 
 export interface FfmpegStartOptions {
   outputPath: string
   width: number
   height: number
   fps: number
-  format: 'prores422' | 'prores4444' | 'pngseq'
+  format: 'prores422' | 'prores4444' | 'pngseq' | 'h265' | 'webm' | 'gif'
   audioData?: ArrayBuffer | Uint8Array
 }
 
@@ -220,6 +320,7 @@ export async function buildAsset(source: ImportSource): Promise<Asset> {
     height = meta.height
   } else if (kind === 'audio') {
     duration = await loadAudioDuration(url)
+    if (duration <= 0) throw new Error('Ses dosyası okunamadı')
   } else {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const i = new Image()
@@ -250,18 +351,26 @@ export async function buildAsset(source: ImportSource): Promise<Asset> {
   }
 }
 
-export async function importFromDialog(): Promise<Asset[]> {
-  if (!bridge) return []
+export async function importFromDialogDetailed(): Promise<{ assets: Asset[]; failed: string[]; cancelled: boolean }> {
+  if (!bridge) return { assets: [], failed: [], cancelled: true }
   const files = await bridge.openMedia()
-  const out: Asset[] = []
+  if (!files.length) return { assets: [], failed: [], cancelled: true }
+  const assets: Asset[] = []
+  const failed: string[] = []
   for (const f of files) {
     try {
-      out.push(await buildAsset({ name: f.name, path: f.path }))
+      assets.push(await buildAsset({ name: f.name, path: f.path }))
     } catch (err) {
       console.warn('Medya yüklenemedi', f.path, err)
+      failed.push(f.name)
     }
   }
-  return out
+  return { assets, failed, cancelled: false }
+}
+
+export async function importFromDialog(): Promise<Asset[]> {
+  const { assets } = await importFromDialogDetailed()
+  return assets
 }
 
 export async function createProxyForAsset(asset: Asset): Promise<{ path: string; url: string } | null> {

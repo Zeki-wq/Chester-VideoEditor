@@ -3739,8 +3739,63 @@ export class Renderer {
       transparent?: boolean
       hoverPreview?: HoverPreview | null
       selectedClipIds?: string[]
+      compareSplit?: number
     },
   ): void {
+    const compareSplit = options?.compareSplit
+    if (typeof compareSplit === 'number' && compareSplit > 0.01 && compareSplit < 0.99) {
+      // Right side: full graded/effected render
+      this.draw(project, assets, media, time, { ...options, compareSplit: undefined })
+      // Left side: original ungraded/unfiltered render clipped to [0, splitX]
+      const rawProject: Project = {
+        ...project,
+        clips: project.clips.map((c) =>
+          c.type === 'adjustment'
+            ? { ...c, opacity: 0 }
+            : {
+                ...c,
+                filterId: 'none',
+                filterAmount: 0,
+                lutId: undefined,
+                colorGrade: undefined,
+                effects: [],
+                adjust: {
+                  brightness: 1,
+                  contrast: 1,
+                  saturation: 1,
+                  exposure: 0,
+                  highlights: 0,
+                  shadows: 0,
+                  whites: 0,
+                  blacks: 0,
+                  temperature: 0,
+                  tint: 0,
+                  sharpness: 0,
+                  vignette: 0,
+                  grain: 0,
+                },
+              },
+        ),
+      }
+      const snap = document.createElement('canvas')
+      snap.width = this.canvas.width
+      snap.height = this.canvas.height
+      const sctx = snap.getContext('2d')
+      if (sctx) {
+        sctx.drawImage(this.canvas, 0, 0)
+        this.draw(rawProject, assets, media, time, { ...options, hoverPreview: null, compareSplit: undefined })
+        const splitPx = Math.round(this.canvas.width * compareSplit)
+        this.ctx.save()
+        this.ctx.setTransform(1, 0, 0, 1, 0, 0)
+        this.ctx.beginPath()
+        this.ctx.rect(splitPx, 0, this.canvas.width - splitPx, this.canvas.height)
+        this.ctx.clip()
+        this.ctx.drawImage(snap, 0, 0)
+        this.ctx.restore()
+      }
+      return
+    }
+
     const ctx = this.ctx
     const W = project.width
     const H = project.height
@@ -3766,6 +3821,10 @@ export class Renderer {
     const assetMap = new Map(assets.map((a) => [a.id, a]))
 
     const videoTracks = project.tracks.filter((t) => t.type === 'video').reverse()
+
+    if (project.blurBackground && !options?.transparent) {
+      this.drawBlurBackground(ctx, project, videoTracks, assetMap, media, time)
+    }
 
     let hoverTargetId: string | null = null
     if (hoverPreview) {
@@ -3887,6 +3946,8 @@ export class Renderer {
     }
 
     const textTracks = project.tracks.filter((t) => t.type === 'text')
+    this.drawPrivacyBoxes(ctx, project, videoTracks, time)
+
     for (const track of textTracks) {
       if (track.hidden) continue
       const trackClips = project.clips
@@ -3897,6 +3958,217 @@ export class Renderer {
         this.drawTextClip(ctx, project, clip, trackClips, time)
       }
     }
+
+    if (project.watermark?.enabled) {
+      this.drawWatermark(ctx, project)
+    }
+  }
+
+  private drawBlurBackground(
+    ctx: CanvasRenderingContext2D,
+    project: Project,
+    videoTracks: Project['tracks'],
+    assetMap: Map<string, Asset>,
+    media: MediaStore,
+    time: number,
+  ): void {
+    const W = project.width
+    const H = project.height
+    for (const track of videoTracks) {
+      if (track.hidden) continue
+      const active = project.clips.find(
+        (c) =>
+          c.trackId === track.id &&
+          (c.type === 'video' || c.type === 'image') &&
+          c.assetId &&
+          time >= c.start &&
+          time < c.start + c.duration,
+      )
+      if (!active?.assetId) continue
+      const asset = assetMap.get(active.assetId)
+      if (!asset) continue
+      const el = media.drawable(asset)
+      if (!el) continue
+      const sw = asset.kind === 'video' ? (el as HTMLVideoElement).videoWidth : (el as HTMLImageElement).naturalWidth
+      const sh = asset.kind === 'video' ? (el as HTMLVideoElement).videoHeight : (el as HTMLImageElement).naturalHeight
+      if (!sw || !sh) continue
+      const cover = Math.max(W / sw, H / sh) * 1.12
+      const dw = sw * cover
+      const dh = sh * cover
+      ctx.save()
+      ctx.filter = 'blur(28px) brightness(0.62) saturate(1.15)'
+      ctx.drawImage(el, (W - dw) / 2, (H - dh) / 2, dw, dh)
+      ctx.restore()
+      return
+    }
+  }
+
+  private drawPrivacyBoxes(
+    ctx: CanvasRenderingContext2D,
+    project: Project,
+    videoTracks: Project['tracks'],
+    time: number,
+  ): void {
+    const boxes = []
+    for (const track of videoTracks) {
+      if (track.hidden) continue
+      for (const clip of project.clips) {
+        if (clip.trackId !== track.id || !clip.privacyBoxes?.length) continue
+        if (time < clip.start || time >= clip.start + clip.duration) continue
+        for (const b of clip.privacyBoxes) boxes.push(b)
+      }
+    }
+    if (!boxes.length) return
+
+    const cw = this.canvas.width
+    const ch = this.canvas.height
+    const snap = document.createElement('canvas')
+    snap.width = cw
+    snap.height = ch
+    const sctx = snap.getContext('2d')
+    if (!sctx) return
+    sctx.drawImage(this.canvas, 0, 0)
+
+    const prevTransform = ctx.getTransform()
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    for (const b of boxes) {
+      const bw = Math.max(8, Math.round(clamp(b.width, 0.03, 1) * cw))
+      const bh = Math.max(8, Math.round(clamp(b.height, 0.03, 1) * ch))
+      const bx = Math.round(clamp(b.x, 0, 1) * cw - bw / 2)
+      const by = Math.round(clamp(b.y, 0, 1) * ch - bh / 2)
+      const amt = clamp(b.amount ?? 0.65, 0.1, 1)
+
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(bx, by, bw, bh)
+      ctx.clip()
+
+      if (b.mode === 'pixelate') {
+        const factor = Math.max(4, Math.round(6 + amt * 26))
+        const tw = Math.max(2, Math.round(bw / factor))
+        const th = Math.max(2, Math.round(bh / factor))
+        const tiny = document.createElement('canvas')
+        tiny.width = tw
+        tiny.height = th
+        const tctx = tiny.getContext('2d')
+        if (tctx) {
+          tctx.imageSmoothingEnabled = false
+          tctx.drawImage(snap, bx, by, bw, bh, 0, 0, tw, th)
+          ctx.imageSmoothingEnabled = false
+          ctx.drawImage(tiny, 0, 0, tw, th, bx, by, bw, bh)
+          ctx.imageSmoothingEnabled = true
+        }
+      } else {
+        const px = Math.max(4, Math.round(6 + amt * 26))
+        ctx.filter = `blur(${px}px)`
+        ctx.drawImage(snap, bx - px, by - px, bw + px * 2, bh + px * 2, bx - px, by - px, bw + px * 2, bh + px * 2)
+      }
+      ctx.restore()
+    }
+    ctx.setTransform(prevTransform)
+  }
+
+  private watermarkImgUrl = ''
+  private watermarkImg: HTMLImageElement | null = null
+
+  private drawWatermark(ctx: CanvasRenderingContext2D, project: Project): void {
+    const wm = project.watermark
+    if (!wm || !wm.enabled) return
+    const W = project.width
+    const H = project.height
+    const alpha = clamp(wm.opacity ?? 0.65, 0.02, 1)
+    const scale = clamp(wm.scale ?? 1, 0.25, 4)
+    const margin = clamp(wm.margin ?? 0.04, 0, 0.25) * Math.min(W, H)
+    const rotRad = ((wm.rotation ?? 0) * Math.PI) / 180
+
+    let imgEl: HTMLImageElement | null = null
+    if (wm.kind === 'image' && wm.imageUrl) {
+      if (this.watermarkImgUrl !== wm.imageUrl) {
+        this.watermarkImgUrl = wm.imageUrl
+        const img = new Image()
+        img.crossOrigin = 'anonymous'
+        img.src = wm.imageUrl
+        this.watermarkImg = img
+      }
+      if (this.watermarkImg?.complete && this.watermarkImg.naturalWidth > 0) {
+        imgEl = this.watermarkImg
+      } else {
+        return
+      }
+    }
+
+    const drawStamp = (cx: number, cy: number) => {
+      ctx.save()
+      ctx.translate(cx, cy)
+      ctx.rotate(rotRad)
+      if (imgEl) {
+        const targetH = Math.min(W, H) * 0.1 * scale
+        const ratio = imgEl.naturalWidth / Math.max(1, imgEl.naturalHeight)
+        const dw = targetH * ratio
+        const dh = targetH
+        ctx.drawImage(imgEl, -dw / 2, -dh / 2, dw, dh)
+      } else {
+        const text = (wm.text || '').trim()
+        if (!text) {
+          ctx.restore()
+          return
+        }
+        const fontSize = Math.max(14, Math.round(Math.min(W, H) * 0.045 * scale))
+        ctx.font = `700 ${fontSize}px Inter, "Segoe UI", system-ui, sans-serif`
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.shadowColor = 'rgba(0,0,0,0.45)'
+        ctx.shadowBlur = Math.max(4, fontSize * 0.18)
+        ctx.fillStyle = wm.color || '#ffffff'
+        ctx.fillText(text, 0, 0)
+      }
+      ctx.restore()
+    }
+
+    ctx.save()
+    ctx.globalAlpha = alpha
+    if (wm.tiled) {
+      const stepX = Math.max(180, W / 3.2)
+      const stepY = Math.max(120, H / 3.2)
+      for (let y = stepY * 0.5; y < H + stepY * 0.5; y += stepY) {
+        for (let x = stepX * 0.5; x < W + stepX * 0.5; x += stepX) {
+          drawStamp(x, y)
+        }
+      }
+      ctx.restore()
+      return
+    }
+
+    let boxW = Math.min(W, H) * 0.14 * scale
+    let boxH = Math.min(W, H) * 0.08 * scale
+    if (imgEl) {
+      const targetH = Math.min(W, H) * 0.1 * scale
+      boxH = targetH
+      boxW = targetH * (imgEl.naturalWidth / Math.max(1, imgEl.naturalHeight))
+    } else if (wm.text?.trim()) {
+      const fontSize = Math.max(14, Math.round(Math.min(W, H) * 0.045 * scale))
+      ctx.font = `700 ${fontSize}px Inter, "Segoe UI", system-ui, sans-serif`
+      boxW = ctx.measureText(wm.text.trim()).width + 8
+      boxH = fontSize * 1.15
+    }
+
+    let cx = W / 2
+    let cy = H / 2
+    if (wm.position === 'tl') {
+      cx = margin + boxW / 2
+      cy = margin + boxH / 2
+    } else if (wm.position === 'tr') {
+      cx = W - margin - boxW / 2
+      cy = margin + boxH / 2
+    } else if (wm.position === 'bl') {
+      cx = margin + boxW / 2
+      cy = H - margin - boxH / 2
+    } else if (wm.position === 'br') {
+      cx = W - margin - boxW / 2
+      cy = H - margin - boxH / 2
+    }
+    drawStamp(cx, cy)
+    ctx.restore()
   }
 
   private drawMediaClip(
@@ -5476,9 +5748,11 @@ export function playMediaAt(
   project: Project,
   assets: Asset[],
   time: number,
+  globalRate = 1,
 ): void {
   const assetMap = new Map(assets.map((a) => [a.id, a]))
   const used = new Set<string>()
+  const reverse = globalRate < 0
   for (const clip of project.clips) {
     if (clip.type !== 'video' || !clip.assetId) continue
     const asset = assetMap.get(clip.assetId)
@@ -5488,7 +5762,19 @@ export function playMediaAt(
     if (time < clip.start || time >= clip.start + clip.duration) continue
     used.add(asset.id)
     const src = sourceTimeAt(clip, time)
-    v.playbackRate = playbackRateAt(clip, time)
+    if (reverse) {
+      if (!v.paused) v.pause()
+      if (Math.abs(v.currentTime - src) > 0.04) {
+        try {
+          v.currentTime = src
+        } catch {}
+      }
+      continue
+    }
+    const targetRate = clamp(playbackRateAt(clip, time) * Math.max(0.0625, globalRate), 0.0625, 16)
+    if (Math.abs(v.playbackRate - targetRate) > 0.01) {
+      v.playbackRate = targetRate
+    }
     if (Math.abs(v.currentTime - src) > 0.28) {
       try {
         v.currentTime = src

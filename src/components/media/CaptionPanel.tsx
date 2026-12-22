@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
-import { Download, FileText, Loader2, Upload } from 'lucide-react'
+import { Download, FileText, Loader2, Sparkles, Upload } from 'lucide-react'
 import { useEditor } from '../../store'
+import { bridge } from '../../lib/media'
 import {
   CAPTION_PRESETS,
   parseSRT,
@@ -47,16 +48,26 @@ function presetProps(name: string): Partial<TextProps> {
 
 export function CaptionPanel() {
   const [presetName, setPresetName] = useState('chester-default')
+  const [language, setLanguage] = useState('tr')
   const [cues, setCues] = useState<SrtCue[]>([])
   const [fileName, setFileName] = useState('')
   const [busy, setBusy] = useState(false)
+  const [transcribing, setTranscribing] = useState(false)
   const [error, setError] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
   const addCaptionClips = useEditor((s) => s.addCaptionClips)
   const notify = useEditor((s) => s.notify)
   const clips = useEditor((s) => s.project.clips)
+  const assets = useEditor((s) => s.assets)
+  const selected = useEditor((s) => s.selected)
 
   const textClips = useMemo(() => clips.filter((c) => c.type === 'text' && c.text?.content.trim()), [clips])
+  const selectedMediaClip = useMemo(() => {
+    const pick = selected.length === 1 ? clips.find((c) => c.id === selected[0]) : clips.find((c) => c.type === 'video' || c.type === 'audio')
+    if (!pick || !pick.assetId) return undefined
+    const asset = assets.find((a) => a.id === pick.assetId)
+    return asset?.path ? { clip: pick, asset } : undefined
+  }, [selected, clips, assets])
 
   const importFile = async (file: File) => {
     setBusy(true)
@@ -81,6 +92,40 @@ export function CaptionPanel() {
       setError(err instanceof Error ? err.message : 'Dosya okunamadı')
     } finally {
       setBusy(false)
+    }
+  }
+
+  const autoTranscribe = async () => {
+    if (!bridge?.transcribeCaptions) {
+      setError('Otomatik altyazı yalnızca masaüstü uygulamasında çalışır.')
+      return
+    }
+    if (!selectedMediaClip?.asset.path) {
+      setError('Önce zaman çizelgesinde sesli bir video/ses klibi seç.')
+      return
+    }
+    setTranscribing(true)
+    setError('')
+    try {
+      const avail = await bridge.whisperAvailable?.()
+      if (!avail?.available) {
+        throw new Error('Yerel Whisper bulunamadı. Kurmak için terminalde: pip install openai-whisper')
+      }
+      const res = await bridge.transcribeCaptions({
+        sourcePath: selectedMediaClip.asset.path,
+        language,
+        model: 'base',
+      })
+      const parsed = whisperToSRT({ segments: res?.segments ?? [] }, true)
+      if (!parsed.length) throw new Error('Konuşma algılanamadı')
+      const offsetMs = Math.round(selectedMediaClip.clip.start * 1000)
+      setCues(parsed.map((c) => ({ ...c, startMs: c.startMs + offsetMs, endMs: c.endMs + offsetMs })))
+      setFileName(`${selectedMediaClip.asset.name} (Whisper · ${language.toUpperCase()})`)
+      notify(`${parsed.length} otomatik altyazı oluşturuldu`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Otomatik altyazı oluşturulamadı')
+    } finally {
+      setTranscribing(false)
     }
   }
 
@@ -125,7 +170,7 @@ export function CaptionPanel() {
       </div>
 
       <div className="caption-actions">
-        <Button variant="soft" onClick={() => inputRef.current?.click()} disabled={busy}>
+        <Button variant="soft" onClick={() => inputRef.current?.click()} disabled={busy || transcribing}>
           {busy ? <Loader2 size={13} className="spin" /> : <Upload size={13} />} Dosya seç
         </Button>
         <Button variant="ghost" onClick={exportSrt} disabled={!textClips.length}>
@@ -142,6 +187,31 @@ export function CaptionPanel() {
             e.target.value = ''
           }}
         />
+      </div>
+
+      <div className="caption-actions" style={{ marginTop: 6 }}>
+        <select
+          value={language}
+          onChange={(e) => setLanguage(e.target.value)}
+          disabled={transcribing}
+          title="Konuşma dili"
+          style={{ maxWidth: 84 }}
+        >
+          <option value="tr">TR</option>
+          <option value="en">EN</option>
+          <option value="de">DE</option>
+          <option value="fr">FR</option>
+          <option value="es">ES</option>
+        </select>
+        <Button
+          variant="soft"
+          onClick={() => void autoTranscribe()}
+          disabled={busy || transcribing || !selectedMediaClip}
+          title="Seçili klibin konuşmasını yerel Whisper ile yazıya çevir"
+        >
+          {transcribing ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
+          {transcribing ? 'Çevriliyor…' : 'Oto Altyazı (Whisper)'}
+        </Button>
       </div>
 
       <label className="select-field" style={{ marginTop: 6 }}>
@@ -180,7 +250,7 @@ export function CaptionPanel() {
         </>
       ) : (
         <p className="panel-hint">
-          .srt veya Whisper .json dosyası seç. Cue'lar seçilen stille yazı klibine dönüşür.
+          .srt / Whisper .json seç ya da seçili klibi yerel Whisper ile otomatik yazıya çevir.
         </p>
       )}
     </div>

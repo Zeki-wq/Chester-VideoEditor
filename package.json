@@ -13,7 +13,8 @@
     "start": "npm run build && electron .",
     "app": "node scripts/dev.mjs",
     "dist": "npm run build && electron-builder --win nsis",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test tests/core.test.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

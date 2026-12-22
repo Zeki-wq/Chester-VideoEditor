@@ -1,8 +1,10 @@
 const { app, ipcMain } = require('electron')
 const http = require('node:http')
 const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 const crypto = require('node:crypto')
+const { execFileSync } = require('node:child_process')
 
 let server = null
 let activePort = 0
@@ -12,10 +14,16 @@ let wired = false
 const pending = new Map()
 
 function bridgeFilePath() {
+  if (process.env.CHESTER_BRIDGE_PATH) {
+    return path.resolve(process.env.CHESTER_BRIDGE_PATH)
+  }
   if (process.platform === 'win32' && process.env.APPDATA) {
     return path.join(process.env.APPDATA, 'Chester', 'bridge.json')
   }
-  return path.join(app.getPath('appData'), 'Chester', 'bridge.json')
+  if (process.platform === 'darwin') {
+    return path.join(os.homedir(), 'Library', 'Application Support', 'Chester', 'bridge.json')
+  }
+  return path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'Chester', 'bridge.json')
 }
 
 function bridgeSettingsPath() {
@@ -24,10 +32,11 @@ function bridgeSettingsPath() {
 
 function readAutoStartPref() {
   try {
+    if (!fs.existsSync(bridgeSettingsPath())) return true
     const raw = JSON.parse(fs.readFileSync(bridgeSettingsPath(), 'utf8'))
-    return !!raw?.enabled
+    return raw?.enabled !== false
   } catch {
-    return false
+    return true
   }
 }
 
@@ -47,13 +56,87 @@ function mcpScriptPath() {
   return p
 }
 
+let cachedNodeBin = undefined
+function resolveNodeCommand() {
+  if (cachedNodeBin !== undefined) return cachedNodeBin
+  const candidates = process.platform === 'win32' ? ['node.exe', 'node'] : ['node']
+  for (const bin of candidates) {
+    try {
+      execFileSync(bin, ['--version'], { stdio: 'ignore', timeout: 2500 })
+      cachedNodeBin = bin
+      return bin
+    } catch {}
+  }
+  cachedNodeBin = ''
+  return ''
+}
+
+function resolveMcpSpawnSpec() {
+  const script = mcpScriptPath()
+  const nodeBin = resolveNodeCommand()
+  const bridgeFile = bridgeFilePath()
+  if (nodeBin) {
+    return {
+      command: nodeBin === 'node.exe' ? 'node' : nodeBin,
+      args: [script],
+      env: { CHESTER_BRIDGE_PATH: bridgeFile },
+      usesElectronNode: false,
+    }
+  }
+  return {
+    command: process.execPath,
+    args: [script],
+    env: { ELECTRON_RUN_AS_NODE: '1', CHESTER_BRIDGE_PATH: bridgeFile },
+    usesElectronNode: true,
+  }
+}
+
+function clientConfigPaths() {
+  const home = os.homedir()
+  const appData = process.env.APPDATA || path.join(home, 'AppData', 'Roaming')
+  const xdg = process.env.XDG_CONFIG_HOME || path.join(home, '.config')
+  return {
+    'claude-desktop':
+      process.platform === 'win32'
+        ? path.join(appData, 'Claude', 'claude_desktop_config.json')
+        : process.platform === 'darwin'
+          ? path.join(home, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
+          : path.join(xdg, 'Claude', 'claude_desktop_config.json'),
+    cursor: path.join(home, '.cursor', 'mcp.json'),
+    windsurf: path.join(home, '.codeium', 'windsurf', 'mcp_config.json'),
+    antigravity: path.join(home, '.gemini', 'antigravity', 'mcp_config.json'),
+    codex: path.join(process.env.CODEX_HOME || path.join(home, '.codex'), 'config.toml'),
+    opencode: path.join(xdg, 'opencode', 'opencode.json'),
+  }
+}
+
 function infoPayload() {
+  const spec = resolveMcpSpawnSpec()
+  const paths = clientConfigPaths()
+  const installedClients = {}
+  for (const [id, filePath] of Object.entries(paths)) {
+    try {
+      if (!fs.existsSync(filePath)) {
+        installedClients[id] = false
+        continue
+      }
+      const txt = fs.readFileSync(filePath, 'utf8')
+      installedClients[id] = txt.includes('"chester"') || txt.includes('[mcp_servers.chester]')
+    } catch {
+      installedClients[id] = false
+    }
+  }
   return {
     enabled: !!server,
     port: activePort,
     url: server ? `http://127.0.0.1:${activePort}` : '',
     bridgePath: bridgeFilePath(),
     mcpScriptPath: mcpScriptPath(),
+    nodeAvailable: !!resolveNodeCommand(),
+    spawnCommand: spec.command,
+    spawnArgs: spec.args,
+    spawnEnv: spec.env,
+    installedClients,
   }
 }
 
@@ -135,7 +218,7 @@ async function enableBridge(persist = true) {
       let tooBig = false
       req.on('data', (c) => {
         total += c.length
-        if (total > 2 * 1024 * 1024) {
+        if (total > 4 * 1024 * 1024) {
           tooBig = true
           req.destroy()
           return
@@ -214,6 +297,115 @@ async function disableBridge(persist = true) {
   return infoPayload()
 }
 
+function mergeJsonConfig(filePath, mutator) {
+  let obj = {}
+  if (fs.existsSync(filePath)) {
+    const raw = fs.readFileSync(filePath, 'utf8').trim()
+    if (raw) {
+      fs.copyFileSync(filePath, `${filePath}.bak`)
+      obj = JSON.parse(raw)
+    }
+  }
+  mutator(obj)
+  fs.mkdirSync(path.dirname(filePath), { recursive: true })
+  fs.writeFileSync(filePath, JSON.stringify(obj, null, 2) + '\n', 'utf8')
+}
+
+function upsertCodexToml(filePath, spec) {
+  let content = ''
+  if (fs.existsSync(filePath)) {
+    content = fs.readFileSync(filePath, 'utf8')
+    fs.copyFileSync(filePath, `${filePath}.bak`)
+  }
+  const envEntries = Object.entries(spec.env || {})
+    .map(([k, v]) => `${k} = ${JSON.stringify(v)}`)
+    .join(', ')
+  const block = [
+    '[mcp_servers.chester]',
+    `command = ${JSON.stringify(spec.command)}`,
+    `args = ${JSON.stringify(spec.args)}`,
+    ...(envEntries ? [`env = { ${envEntries} }`] : []),
+    '',
+  ].join('\n')
+
+  if (/^\[mcp_servers\.chester\]/m.test(content)) {
+    content = content.replace(/^\[mcp_servers\.chester\][\s\S]*?(?=^\[|(?![\s\S]))/m, block)
+  } else {
+    content = (content ? content.trimEnd() + '\n\n' : '') + block
+  }
+  fs.mkdirSync(path.dirname(filePath), { recursive: true })
+  fs.writeFileSync(filePath, content, 'utf8')
+}
+
+async function installClientConfig(target) {
+  if (!server) await enableBridge(true)
+  const spec = resolveMcpSpawnSpec()
+  const paths = clientConfigPaths()
+  const targets =
+    target === 'all'
+      ? ['claude-desktop', 'cursor', 'windsurf', 'antigravity', 'codex', 'opencode']
+      : [target]
+  const updated = []
+
+  for (const id of targets) {
+    const filePath = paths[id]
+    if (!filePath) continue
+    if (id === 'codex') {
+      upsertCodexToml(filePath, spec)
+      updated.push({ client: id, path: filePath })
+    } else if (id === 'opencode') {
+      mergeJsonConfig(filePath, (obj) => {
+        if (!obj.$schema) obj.$schema = 'https://opencode.ai/config.json'
+        obj.mcp = obj.mcp || {}
+        obj.mcp.chester = {
+          type: 'local',
+          command: [spec.command, ...spec.args],
+          environment: spec.env,
+          enabled: true,
+        }
+      })
+      updated.push({ client: id, path: filePath })
+    } else {
+      mergeJsonConfig(filePath, (obj) => {
+        obj.mcpServers = obj.mcpServers || {}
+        obj.mcpServers.chester = {
+          command: spec.command,
+          args: spec.args,
+          env: spec.env,
+        }
+      })
+      updated.push({ client: id, path: filePath })
+    }
+  }
+
+  return { ok: true, updated, info: infoPayload() }
+}
+
+async function testBridgeConnection() {
+  if (!server) await enableBridge(true)
+  const t0 = Date.now()
+  const file = bridgeFilePath()
+  if (!fs.existsSync(file)) throw new Error(`bridge.json bulunamadı: ${file}`)
+  const cfg = JSON.parse(fs.readFileSync(file, 'utf8'))
+  const healthRes = await fetch(`${cfg.url}/health`, {
+    headers: { Authorization: `Bearer ${cfg.token}` },
+  })
+  const health = await healthRes.json()
+  if (!healthRes.ok || !health?.ok) {
+    throw new Error(health?.error || `Sağlık kontrolü başarısız (${healthRes.status})`)
+  }
+  const project = await invokeRenderer('get_project_state', {})
+  return {
+    ok: true,
+    latencyMs: Date.now() - t0,
+    url: cfg.url,
+    bridgePath: file,
+    projectName: project?.name || 'Proje',
+    clipCount: Array.isArray(project?.clips) ? project.clips.length : 0,
+    info: infoPayload(),
+  }
+}
+
 function setupAIBridge(windowGetter) {
   getWindow = typeof windowGetter === 'function' ? windowGetter : () => windowGetter
   if (wired) return
@@ -232,6 +424,8 @@ function setupAIBridge(windowGetter) {
   ipcMain.handle('ai:info', () => infoPayload())
   ipcMain.handle('ai:enable', () => enableBridge(true))
   ipcMain.handle('ai:disable', () => disableBridge(true))
+  ipcMain.handle('ai:install-client', (_e, target) => installClientConfig(String(target || '')))
+  ipcMain.handle('ai:test-bridge', () => testBridgeConnection())
 
   app.on('will-quit', () => {
     removeBridgeFile()

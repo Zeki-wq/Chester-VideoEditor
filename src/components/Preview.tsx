@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Pause, Play, SkipBack, SkipForward, Maximize2, Grid3X3, Scan } from 'lucide-react'
+import { Camera, Columns2, Grid3X3, Maximize2, Pause, Play, Scan, SkipBack, SkipForward, Smartphone, Snowflake } from 'lucide-react'
 import { useEditor, type PreviewScale } from '../store'
 import { projectDuration } from '../types'
 import { MediaStore, Renderer, playMediaAt, syncMediaAt } from '../lib/renderer'
@@ -8,6 +8,8 @@ import { AudioEngine } from '../lib/audio'
 import { clamp, formatTime } from '../lib/time'
 import { IconButton } from './ui'
 import { AudioMeter } from './AudioMeter'
+
+type SocialOverlay = 'none' | 'tiktok' | 'reels' | 'shorts'
 
 const PREVIEW_SCALES: Array<{ value: PreviewScale; label: string }> = [
   { value: 1, label: 'Tam' },
@@ -25,7 +27,28 @@ export function Preview() {
   const drawToken = useRef(0)
   const [guides, setGuides] = useState(false)
   const [safe, setSafe] = useState(false)
-  const dragRef = useRef<{ startX: number; startY: number; x: number; y: number; id: string; w: number; h: number } | null>(null)
+  const [socialOverlay, setSocialOverlay] = useState<SocialOverlay>('none')
+  const [compareEnabled, setCompareEnabled] = useState(false)
+  const [compareSplit, setCompareSplit] = useState(0.5)
+  const compareSplitRef = useRef<number | undefined>(undefined)
+  compareSplitRef.current = compareEnabled ? compareSplit : undefined
+  const [gizmoReadout, setGizmoReadout] = useState<string | null>(null)
+  const dragRef = useRef<{
+    mode: 'move' | 'scale' | 'rotate'
+    startX: number
+    startY: number
+    centerX: number
+    centerY: number
+    startDist: number
+    startAngle: number
+    x: number
+    y: number
+    scale: number
+    rotation: number
+    id: string
+    w: number
+    h: number
+  } | null>(null)
 
   const project = useEditor((s) => s.project)
   const assets = useEditor((s) => s.assets)
@@ -79,13 +102,23 @@ export function Preview() {
     renderer.draw(st.project, st.assets, media, st.playhead, {
       hoverPreview: st.hoverPreview,
       selectedClipIds: st.selected,
+      compareSplit: compareSplitRef.current,
     })
   }, [])
 
+  const lastScrubPlayheadRef = useRef<number | null>(null)
+
   useEffect(() => {
-    if (playing) return
+    if (playing) {
+      lastScrubPlayheadRef.current = playhead
+      return
+    }
     void drawStatic()
-  }, [playing, playhead, project, assets, hoverPreview, selected, previewScale, drawStatic])
+    if (lastScrubPlayheadRef.current !== null && Math.abs(playhead - lastScrubPlayheadRef.current) > 0.008) {
+      audioRef.current?.scrub(project, assets, playhead)
+    }
+    lastScrubPlayheadRef.current = playhead
+  }, [playing, playhead, project, assets, hoverPreview, selected, previewScale, compareEnabled, compareSplit, drawStatic])
 
   useEffect(() => {
     const audio = audioRef.current
@@ -105,15 +138,19 @@ export function Preview() {
     const loop = () => {
       const st = useEditor.getState()
       if (!st.playing) return
+      const rate = st.playbackRate || 1
       if (st.playhead !== lastSyncedStorePlayhead) {
+        const jumped = Math.abs(st.playhead - lastSyncedStorePlayhead) > 0.05
         liveTimeRef.current = st.playhead
         lastSyncedStorePlayhead = st.playhead
+        if (jumped && rate === 1) {
+          void audio?.play(st.project, st.assets, st.playhead)
+        }
       }
       const now = performance.now()
       const dt = Math.min(0.1, Math.max(0, (now - last) / 1000))
       last = now
       const total = projectDuration(st.project)
-      const rate = st.playbackRate || 1
       const t = liveTimeRef.current + dt * rate
       if (t >= total || t <= 0) {
         const endT = t <= 0 ? 0 : total
@@ -135,7 +172,7 @@ export function Preview() {
       const media = mediaRef.current
       const renderer = rendererRef.current
       if (media && renderer) {
-        playMediaAt(media, st.project, st.assets, t)
+        playMediaAt(media, st.project, st.assets, t, rate)
         renderer.draw(st.project, st.assets, media, t, {
           hoverPreview: st.hoverPreview,
           selectedClipIds: st.selected,
@@ -177,35 +214,127 @@ export function Preview() {
     }
   }, [playing, playbackRate])
 
-  const onCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const activeGizmoClip =
+    !playing && selected.length === 1
+      ? project.clips.find(
+          (c) =>
+            c.id === selected[0] &&
+            (c.type === 'video' || c.type === 'image' || c.type === 'text') &&
+            playhead >= c.start &&
+            playhead < c.start + c.duration,
+        )
+      : undefined
+
+  const startGizmoDrag = (e: React.PointerEvent, mode: 'move' | 'scale' | 'rotate') => {
+    const clip = activeGizmoClip
+    const canvas = canvasRef.current
+    if (!clip || !canvas) return
+    e.stopPropagation()
+    e.preventDefault()
+    const rect = canvas.getBoundingClientRect()
+    const centerX = rect.left + rect.width * (0.5 + clip.x)
+    const centerY = rect.top + rect.height * (0.5 + clip.y)
+    const startDist = Math.max(12, Math.hypot(e.clientX - centerX, e.clientY - centerY))
+    const startAngle = Math.atan2(e.clientY - centerY, e.clientX - centerX)
     const st = useEditor.getState()
-    if (st.selected.length !== 1) return
-    const clip = st.project.clips.find((c) => c.id === st.selected[0])
-    if (!clip || clip.type === 'audio') return
-    const rect = canvasRef.current!.getBoundingClientRect()
+    st.pushHistory(true)
     dragRef.current = {
+      mode,
       startX: e.clientX,
       startY: e.clientY,
+      centerX,
+      centerY,
+      startDist,
+      startAngle,
       x: clip.x,
       y: clip.y,
+      scale: clip.scale,
+      rotation: clip.rotation,
       id: clip.id,
       w: rect.width,
       h: rect.height,
     }
-    st.pushHistory(true)
-    e.currentTarget.setPointerCapture(e.pointerId)
+    const onMove = (ev: PointerEvent) => {
+      const d = dragRef.current
+      if (!d) return
+      if (d.mode === 'move') {
+        const dx = (ev.clientX - d.startX) / d.w
+        const dy = (ev.clientY - d.startY) / d.h
+        const nx = clamp(Number((d.x + dx).toFixed(4)), -2, 2)
+        const ny = clamp(Number((d.y + dy).toFixed(4)), -2, 2)
+        useEditor.getState().updateClip(d.id, { x: nx, y: ny }, false)
+        setGizmoReadout(`X ${Math.round(nx * 100)}% · Y ${Math.round(ny * 100)}%`)
+      } else if (d.mode === 'scale') {
+        const dist = Math.max(8, Math.hypot(ev.clientX - d.centerX, ev.clientY - d.centerY))
+        const nextScale = clamp(Number((d.scale * (dist / d.startDist)).toFixed(3)), 0.05, 8)
+        useEditor.getState().updateClip(d.id, { scale: nextScale }, false)
+        setGizmoReadout(`Ölçek ${Math.round(nextScale * 100)}%`)
+      } else {
+        const angle = Math.atan2(ev.clientY - d.centerY, ev.clientX - d.centerX)
+        let deg = d.rotation + ((angle - d.startAngle) * 180) / Math.PI
+        if (ev.shiftKey) deg = Math.round(deg / 15) * 15
+        deg = Math.round(deg * 10) / 10
+        useEditor.getState().updateClip(d.id, { rotation: deg }, false)
+        setGizmoReadout(`Açı ${deg.toFixed(0)}°`)
+      }
+    }
+    const onUp = () => {
+      dragRef.current = null
+      setGizmoReadout(null)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
   }
 
-  const onCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const d = dragRef.current
-    if (!d) return
-    const dx = (e.clientX - d.startX) / d.w
-    const dy = (e.clientY - d.startY) / d.h
-    useEditor.getState().updateClip(d.id, { x: clamp(d.x + dx, -2, 2), y: clamp(d.y + dy, -2, 2) }, false)
+  const onCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!activeGizmoClip) return
+    startGizmoDrag(e, 'move')
   }
 
-  const onCanvasPointerUp = () => {
-    dragRef.current = null
+  const onCanvasPointerMove = () => {}
+  const onCanvasPointerUp = () => {}
+
+  const cycleSocialOverlay = () => {
+    const order: SocialOverlay[] = ['none', 'tiktok', 'reels', 'shorts']
+    setSocialOverlay((cur) => order[(order.indexOf(cur) + 1) % order.length])
+  }
+
+  const takeSnapshot = () => {
+    const canvas = canvasRef.current
+    if (!canvas || canvas.width < 2) {
+      useEditor.getState().notify('Önizleme karesi hazır değil')
+      return
+    }
+    const url = canvas.toDataURL('image/png')
+    const a = document.createElement('a')
+    const safeName = (project.name || 'chester').replace(/[\\/:*?"<>|]/g, '-').trim() || 'chester'
+    a.href = url
+    a.download = `${safeName}-kapak-${Math.round(playhead * 10)}.png`
+    a.click()
+    useEditor.getState().notify('Anlık kare / kapak PNG olarak indirildi')
+  }
+
+  const startCompareDrag = (e: React.PointerEvent) => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    e.stopPropagation()
+    e.preventDefault()
+    const rect = canvas.getBoundingClientRect()
+    const apply = (clientX: number) => {
+      setCompareSplit(clamp((clientX - rect.left) / Math.max(1, rect.width), 0.05, 0.95))
+    }
+    apply(e.clientX)
+    const onMove = (ev: PointerEvent) => apply(ev.clientX)
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
   }
 
   const hasClips = project.clips.length > 0
@@ -230,16 +359,129 @@ export function Preview() {
           >
             <Scan size={15} />
           </IconButton>
+          <IconButton
+            label="Sosyal UI rehberi"
+            title={`TikTok / Reels / Shorts arayüz rehberi (${socialOverlay === 'none' ? 'Kapalı' : socialOverlay.toUpperCase()})`}
+            active={socialOverlay !== 'none'}
+            onClick={cycleSocialOverlay}
+          >
+            <Smartphone size={15} />
+          </IconButton>
+          <IconButton
+            label="Öncesi / Sonrası"
+            title="Renk & efekt öncesi / sonrası kıyaslama perdesi"
+            active={compareEnabled}
+            onClick={() => setCompareEnabled((v) => !v)}
+          >
+            <Columns2 size={15} />
+          </IconButton>
+          <IconButton
+            label="Kare dondur"
+            title="İmleçteki kareyi 2 sn dondur (Freeze Frame)"
+            disabled={!hasClips}
+            onClick={() => void useEditor.getState().freezeFrameAtPlayhead(2)}
+          >
+            <Snowflake size={15} />
+          </IconButton>
+          <IconButton
+            label="Anlık fotoğraf / kapak"
+            title="Mevcut kareyi yüksek çözünürlüklü PNG kapak olarak kaydet"
+            disabled={!hasClips}
+            onClick={takeSnapshot}
+          >
+            <Camera size={15} />
+          </IconButton>
         </div>
         <div className="preview-frame" style={{ aspectRatio: `${project.width} / ${project.height}` }}>
           <canvas
             ref={canvasRef}
-            className={selected.length === 1 ? 'interactive' : ''}
+            className={activeGizmoClip ? 'interactive' : ''}
             onPointerDown={onCanvasPointerDown}
             onPointerMove={onCanvasPointerMove}
             onPointerUp={onCanvasPointerUp}
             onPointerCancel={onCanvasPointerUp}
           />
+          {activeGizmoClip ? (
+            <div
+              className="transform-gizmo"
+              style={{
+                left: `${(0.5 + activeGizmoClip.x) * 100}%`,
+                top: `${(0.5 + activeGizmoClip.y) * 100}%`,
+                width: `${clamp(activeGizmoClip.scale, 0.08, 4) * (activeGizmoClip.type === 'text' ? 56 : 86)}%`,
+                height: `${clamp(activeGizmoClip.scale, 0.08, 4) * (activeGizmoClip.type === 'text' ? 24 : 86)}%`,
+                transform: `translate(-50%, -50%) rotate(${activeGizmoClip.rotation}deg)`,
+              }}
+              onPointerDown={(e) => startGizmoDrag(e, 'move')}
+            >
+              <div
+                className="gizmo-rotate-stem"
+                aria-hidden
+              />
+              <button
+                type="button"
+                className="gizmo-handle rotate"
+                aria-label="Döndür"
+                title="Sürükleyerek döndür (Shift: 15° adım)"
+                onPointerDown={(e) => startGizmoDrag(e, 'rotate')}
+              />
+              <button
+                type="button"
+                className="gizmo-handle tl"
+                aria-label="Ölçekle"
+                title="Sürükleyerek ölçekle"
+                onPointerDown={(e) => startGizmoDrag(e, 'scale')}
+              />
+              <button
+                type="button"
+                className="gizmo-handle tr"
+                aria-label="Ölçekle"
+                title="Sürükleyerek ölçekle"
+                onPointerDown={(e) => startGizmoDrag(e, 'scale')}
+              />
+              <button
+                type="button"
+                className="gizmo-handle bl"
+                aria-label="Ölçekle"
+                title="Sürükleyerek ölçekle"
+                onPointerDown={(e) => startGizmoDrag(e, 'scale')}
+              />
+              <button
+                type="button"
+                className="gizmo-handle br"
+                aria-label="Ölçekle"
+                title="Sürükleyerek ölçekle"
+                onPointerDown={(e) => startGizmoDrag(e, 'scale')}
+              />
+            </div>
+          ) : null}
+          {gizmoReadout ? <div className="gizmo-readout">{gizmoReadout}</div> : null}
+          {compareEnabled ? (
+            <div
+              className="compare-divider"
+              style={{ left: `${compareSplit * 100}%` }}
+              onPointerDown={startCompareDrag}
+              title="Öncesi / Sonrası çizgisini sürükle"
+            >
+              <span className="compare-tag left">Orijinal</span>
+              <span className="compare-knob">⇄</span>
+              <span className="compare-tag right">Düzenli</span>
+            </div>
+          ) : null}
+          {socialOverlay !== 'none' ? (
+            <div className={`social-safe-overlay ${socialOverlay}`} aria-hidden>
+              <div className="social-safe-top">{socialOverlay.toUpperCase()} GÜVENLİ ALAN</div>
+              <div className="social-safe-rail">
+                <span />
+                <span />
+                <span />
+                <span />
+              </div>
+              <div className="social-safe-bottom">
+                <div className="social-safe-line short" />
+                <div className="social-safe-line long" />
+              </div>
+            </div>
+          ) : null}
           {guides ? <div className="guide-thirds" aria-hidden /> : null}
           {safe ? <div className="guide-safe" aria-hidden /> : null}
           {hoverPreview ? (

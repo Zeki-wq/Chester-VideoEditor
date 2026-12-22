@@ -31,7 +31,7 @@ import {
   Volume2,
 } from 'lucide-react'
 import { useEditor } from '../store'
-import { importFromDialog, importFromFiles, bridge, buildAsset, createProxyForAsset } from '../lib/media'
+import { importFromDialogDetailed, importFromFiles, bridge, buildAsset, createProxyForAsset } from '../lib/media'
 import { allFilters, EFFECTS, EFFECT_CATEGORIES, EFFECT_MAP, type EffectCategory } from '../lib/effects'
 import { useLibrary } from '../lib/library'
 import { fontOptions } from '../lib/fonts'
@@ -614,8 +614,20 @@ export function MediaPanel() {
             onClick={() => {
               if (bridge) {
                 void (async () => {
-                  const imported = await importFromDialog()
-                  for (const asset of imported) useEditor.getState().addAsset(asset)
+                  useEditor.setState({ importBusy: true })
+                  try {
+                    const { assets: imported, failed, cancelled } = await importFromDialogDetailed()
+                    for (const asset of imported) useEditor.getState().addAsset(asset)
+                    if (!cancelled && failed.length) {
+                      useEditor.getState().notify(
+                        imported.length
+                          ? `${failed.length} dosya okunamadı: ${failed.slice(0, 2).join(', ')}`
+                          : `Dosya açılamadı: ${failed.slice(0, 2).join(', ')}`,
+                      )
+                    }
+                  } finally {
+                    useEditor.setState({ importBusy: false })
+                  }
                 })()
               } else {
                 inputRef.current?.click()
@@ -633,7 +645,7 @@ export function MediaPanel() {
             ref={inputRef}
             type="file"
             multiple
-            accept="video/*,audio/*,image/*"
+            accept="video/*,audio/*,image/*,.mp4,.mov,.m4v,.webm,.mkv,.avi,.ogv,.mp3,.wav,.m4a,.m4b,.aac,.ogg,.oga,.flac,.opus,.weba,.wma,.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif"
             style={{ display: 'none' }}
             onChange={async (e) => {
               await addFiles(Array.from(e.target.files ?? []))

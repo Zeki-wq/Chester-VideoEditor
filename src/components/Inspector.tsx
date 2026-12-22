@@ -21,11 +21,14 @@ import {
   DEFAULT_COLOR_CURVES,
   DEFAULT_COLOR_GRADE,
   DEFAULT_COLOR_WHEEL,
+  DEFAULT_WATERMARK,
   projectDuration,
   type Clip,
   type ColorWheel,
   type TextAnimation,
   type TransitionKind,
+  type WatermarkConfig,
+  type WatermarkPosition,
 } from '../types'
 import { formatTime } from '../lib/time'
 import { EFFECT_MAP, effectDefaults, getFilter } from '../lib/effects'
@@ -35,6 +38,7 @@ import { DEFAULT_MASK, type MaskShape } from '../lib/masks'
 import { SPEED_RAMP_PRESETS, type SpeedPoint } from '../lib/speedRamp'
 import { evaluateKeyframes, type KeyframeProperty } from '../lib/keyframes'
 import { TRANSITIONS } from '../lib/transitions'
+import { loadBrandKit, saveBrandKit, type BrandKit } from '../lib/brandKit'
 import { Button, ColorField, IconButton, NumberField, Section, Segmented, Slider, Toggle } from './ui'
 import { EasingSelector } from './keyframe/EasingSelector'
 import { GraphEditor } from './keyframe/GraphEditor'
@@ -1347,7 +1351,15 @@ function ClipInspector({ clip }: { clip: Clip }) {
             <button
               type="button"
               onClick={() =>
-                updateAudioFx(clip.id, { enabled: true, eqLow: -2.5, eqMid: 3.5, eqHigh: 2, compressor: 0.55 })
+                updateAudioFx(clip.id, {
+                  enabled: true,
+                  eqLow: -2.5,
+                  eqMid: 3.5,
+                  eqHigh: 2,
+                  compressor: 0.55,
+                  denoise: 0,
+                  voiceEnhance: true,
+                })
               }
             >
               Podcast
@@ -1355,7 +1367,31 @@ function ClipInspector({ clip }: { clip: Clip }) {
             <button
               type="button"
               onClick={() =>
-                updateAudioFx(clip.id, { enabled: true, eqLow: 3.5, eqMid: -1.5, eqHigh: 2, compressor: 0.35 })
+                updateAudioFx(clip.id, {
+                  enabled: true,
+                  eqLow: -1.5,
+                  eqMid: 2.5,
+                  eqHigh: 1,
+                  compressor: 0.45,
+                  denoise: 0.55,
+                  voiceEnhance: true,
+                })
+              }
+            >
+              Vokal Temiz
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                updateAudioFx(clip.id, {
+                  enabled: true,
+                  eqLow: 3.5,
+                  eqMid: -1.5,
+                  eqHigh: 2,
+                  compressor: 0.35,
+                  denoise: 0,
+                  voiceEnhance: false,
+                })
               }
             >
               Sinematik
@@ -1368,6 +1404,21 @@ function ClipInspector({ clip }: { clip: Clip }) {
               -14 LUFS
             </button>
           </div>
+          <Slider
+            label="Gürültü Azaltma"
+            value={audioFx.denoise ?? 0}
+            min={0}
+            max={1}
+            step={0.01}
+            disabled={clip.muted || !audioFx.enabled}
+            onChange={(v) => updateAudioFx(clip.id, { denoise: v })}
+            format={(v) => (v < 0.01 ? '0%' : `${Math.round(v * 100)}%`)}
+          />
+          <Toggle
+            label="Ses Netleştirme (Vokal)"
+            checked={!!audioFx.voiceEnhance}
+            onChange={(v) => updateAudioFx(clip.id, { voiceEnhance: v })}
+          />
           <Slider
             label="Bas 120Hz"
             value={audioFx.eqLow}
@@ -1408,6 +1459,102 @@ function ClipInspector({ clip }: { clip: Clip }) {
             onChange={(v) => updateAudioFx(clip.id, { compressor: v })}
             format={(v) => (v < 0.01 ? '0%' : `${Math.round(v * 100)}%`)}
           />
+        </Section>
+      ) : null}
+
+      {clip.type === 'video' || clip.type === 'image' ? (
+        <Section title="Hızlı Kurgu & Sansür" right={<Sparkles size={14} />}>
+          {clip.type === 'video' ? (
+            <div className="audio-presets">
+              <button type="button" onClick={() => useEditor.getState().detachAudio(clip.id)}>
+                Sesi Ayır
+              </button>
+              <button type="button" onClick={() => useEditor.getState().applyJLCut(clip.id, 'j', 0.5)}>
+                J-Cut
+              </button>
+              <button type="button" onClick={() => useEditor.getState().applyJLCut(clip.id, 'l', 0.5)}>
+                L-Cut
+              </button>
+              <button type="button" onClick={() => void useEditor.getState().detectScenesForSelected('split')}>
+                Sahne Böl
+              </button>
+            </div>
+          ) : null}
+          <Button
+            variant="soft"
+            className="wide"
+            onClick={() => useEditor.getState().addPrivacyBox(clip.id)}
+          >
+            <Plus size={13} /> Sansür / Bulanıklık Kutusu Ekle
+          </Button>
+          {(clip.privacyBoxes ?? []).map((box, idx) => (
+            <div key={box.id} className="privacy-box-card">
+              <div className="stat-row" style={{ marginBottom: 6 }}>
+                <span>Sansür #{idx + 1}</span>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  style={{ padding: '2px 6px', fontSize: 11 }}
+                  onClick={() => useEditor.getState().removePrivacyBox(clip.id, box.id)}
+                >
+                  <Trash2 size={11} />
+                </button>
+              </div>
+              <Segmented
+                value={box.mode}
+                options={[
+                  { value: 'blur', label: 'Bulanık' },
+                  { value: 'pixelate', label: 'Mozaik' },
+                ]}
+                onChange={(mode) => useEditor.getState().updatePrivacyBox(clip.id, box.id, { mode })}
+              />
+              <Slider
+                label="X Konum"
+                value={box.x}
+                min={0}
+                max={1}
+                step={0.01}
+                onChange={(v) => useEditor.getState().updatePrivacyBox(clip.id, box.id, { x: v }, false)}
+                format={(v) => `${Math.round(v * 100)}%`}
+              />
+              <Slider
+                label="Y Konum"
+                value={box.y}
+                min={0}
+                max={1}
+                step={0.01}
+                onChange={(v) => useEditor.getState().updatePrivacyBox(clip.id, box.id, { y: v }, false)}
+                format={(v) => `${Math.round(v * 100)}%`}
+              />
+              <Slider
+                label="Genişlik"
+                value={box.width}
+                min={0.04}
+                max={0.9}
+                step={0.01}
+                onChange={(v) => useEditor.getState().updatePrivacyBox(clip.id, box.id, { width: v }, false)}
+                format={(v) => `${Math.round(v * 100)}%`}
+              />
+              <Slider
+                label="Yükseklik"
+                value={box.height}
+                min={0.04}
+                max={0.9}
+                step={0.01}
+                onChange={(v) => useEditor.getState().updatePrivacyBox(clip.id, box.id, { height: v }, false)}
+                format={(v) => `${Math.round(v * 100)}%`}
+              />
+              <Slider
+                label="Şiddet"
+                value={box.amount}
+                min={0.1}
+                max={1}
+                step={0.02}
+                onChange={(v) => useEditor.getState().updatePrivacyBox(clip.id, box.id, { amount: v }, false)}
+                format={(v) => `${Math.round(v * 100)}%`}
+              />
+            </div>
+          ))}
         </Section>
       ) : null}
 
@@ -1715,6 +1862,142 @@ function ProjectInspector() {
           value={project.background}
           onChange={(v) => setProjectSettings({ background: v })}
         />
+        <Toggle
+          label="Akıllı bulanık arka plan (9:16 dolgu)"
+          checked={!!project.blurBackground}
+          onChange={(v) => setProjectSettings({ blurBackground: v })}
+        />
+      </Section>
+
+      <Section title="Filigran (Logo / Yazı)" right={<Sparkles size={14} />}>
+        {(() => {
+          const wm: WatermarkConfig = project.watermark ?? DEFAULT_WATERMARK
+          const updateWm = (patch: Partial<WatermarkConfig>) => {
+            setProjectSettings({ watermark: { ...wm, ...patch } })
+          }
+          const positions: Array<{ id: WatermarkPosition; label: string }> = [
+            { id: 'tl', label: 'Sol Üst' },
+            { id: 'tr', label: 'Sağ Üst' },
+            { id: 'bl', label: 'Sol Alt' },
+            { id: 'br', label: 'Sağ Alt' },
+            { id: 'center', label: 'Orta' },
+          ]
+          return (
+            <>
+              <Toggle
+                label="Filigran açık (tüm çıktıya)"
+                checked={wm.enabled}
+                onChange={(v) => updateWm({ enabled: v })}
+              />
+              {wm.enabled ? (
+                <>
+                  <Segmented
+                    value={wm.kind}
+                    options={[
+                      { value: 'text', label: 'Yazı' },
+                      { value: 'image', label: 'Logo' },
+                    ]}
+                    onChange={(kind) => updateWm({ kind })}
+                  />
+                  {wm.kind === 'text' ? (
+                    <>
+                      <input
+                        className="text-input"
+                        style={{ minHeight: 32, padding: '6px 8px' }}
+                        value={wm.text}
+                        placeholder="Filigran metni (örn. @kanal)"
+                        onChange={(e) => updateWm({ text: e.target.value })}
+                      />
+                      <ColorField
+                        label="Renk"
+                        value={wm.color}
+                        onChange={(v) => updateWm({ color: v })}
+                      />
+                    </>
+                  ) : (
+                    <div className="field-row" style={{ alignItems: 'center' }}>
+                      <label className="btn-soft" style={{ cursor: 'pointer', flex: 1, textAlign: 'center', padding: '6px 10px', borderRadius: 6, fontSize: 11 }}>
+                        Logo Seç (PNG/WEBP)
+                        <input
+                          type="file"
+                          accept="image/*"
+                          style={{ display: 'none' }}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0]
+                            if (!f) return
+                            const reader = new FileReader()
+                            reader.onload = () => {
+                              if (typeof reader.result === 'string') {
+                                updateWm({ imageUrl: reader.result, kind: 'image' })
+                              }
+                            }
+                            reader.readAsDataURL(f)
+                            e.target.value = ''
+                          }}
+                        />
+                      </label>
+                      {wm.imageUrl ? (
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          onClick={() => updateWm({ imageUrl: undefined })}
+                        >
+                          Sil
+                        </button>
+                      ) : null}
+                    </div>
+                  )}
+                  <label className="select-field">
+                    <span>Konum</span>
+                    <select
+                      value={wm.position}
+                      disabled={wm.tiled}
+                      onChange={(e) => updateWm({ position: e.target.value as WatermarkPosition })}
+                    >
+                      {positions.map((pos) => (
+                        <option key={pos.id} value={pos.id}>
+                          {pos.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <Toggle
+                    label="Tekrarlı (Döşeme / Koruma)"
+                    checked={wm.tiled}
+                    onChange={(v) => updateWm({ tiled: v })}
+                  />
+                  <Slider
+                    label="Opaklık"
+                    value={wm.opacity}
+                    min={0.05}
+                    max={1}
+                    step={0.01}
+                    onChange={(v) => updateWm({ opacity: v })}
+                    format={(v) => `${Math.round(v * 100)}%`}
+                  />
+                  <Slider
+                    label="Boyut"
+                    value={wm.scale}
+                    min={0.3}
+                    max={3}
+                    step={0.05}
+                    onChange={(v) => updateWm({ scale: v })}
+                    format={(v) => `${Math.round(v * 100)}%`}
+                  />
+                  <Slider
+                    label="Açı"
+                    value={wm.rotation}
+                    min={-180}
+                    max={180}
+                    step={1}
+                    onChange={(v) => updateWm({ rotation: v })}
+                    format={(v) => `${Math.round(v)}°`}
+                  />
+                </>
+              ) : null}
+            </>
+          )
+        })()}
       </Section>
 
       <Section title="Kanallar">
@@ -1755,6 +2038,10 @@ function ProjectInspector() {
         />
       </Section>
 
+      <Section title="Marka Kiti (Brand Kit)" right={<Sparkles size={14} />}>
+        <BrandKitSection />
+      </Section>
+
       <Section title="Kütüphane">
         <div className="stat-row">
           <span>Medya</span>
@@ -1768,6 +2055,14 @@ function ProjectInspector() {
           <span>Süre</span>
           <strong>{formatTime(projectDuration(project), true, project.fps)}</strong>
         </div>
+        <Button
+          variant="soft"
+          className="wide"
+          onClick={() => void useEditor.getState().collectPackProject()}
+          title="Projeyi ve kullanılan tüm yerel medya dosyalarını taşınabilir tek bir klasörde topla"
+        >
+          Projeyi Paketle (Taşınabilir Klasör)
+        </Button>
       </Section>
 
       <Button
@@ -1780,6 +2075,45 @@ function ProjectInspector() {
         Zaman çizelgesini temizle
       </Button>
     </div>
+  )
+}
+
+function BrandKitSection() {
+  const [kit, setKit] = useState<BrandKit>(() => loadBrandKit())
+  const patch = (p: Partial<BrandKit>) => {
+    setKit((prev) => {
+      const next = { ...prev, ...p }
+      saveBrandKit(next)
+      return next
+    })
+  }
+  return (
+    <>
+      <input
+        className="text-input"
+        style={{ minHeight: 30, padding: '5px 8px' }}
+        value={kit.name}
+        placeholder="Kanal / Marka adı"
+        onChange={(e) => patch({ name: e.target.value })}
+      />
+      <input
+        className="text-input"
+        style={{ minHeight: 30, padding: '5px 8px' }}
+        value={kit.handle}
+        placeholder="@kullaniciadi"
+        onChange={(e) => patch({ handle: e.target.value })}
+      />
+      <ColorField label="Ana renk" value={kit.primaryColor} onChange={(v) => patch({ primaryColor: v })} />
+      <ColorField label="Vurgu rengi" value={kit.accentColor} onChange={(v) => patch({ accentColor: v })} />
+      <div className="audio-presets">
+        <button type="button" onClick={() => useEditor.getState().applyBrandKitToProject(false)}>
+          Filigran Uygula
+        </button>
+        <button type="button" onClick={() => useEditor.getState().applyBrandKitToProject(true)}>
+          + Alt Bant Ekle
+        </button>
+      </div>
+    </>
   )
 }
 
