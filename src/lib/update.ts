@@ -26,7 +26,7 @@ export interface UpdateState {
 const INITIAL: UpdateState = {
   status: 'idle',
   version: '',
-  currentVersion: '3.1.0',
+  currentVersion: '3.2.0',
   releaseNotes: '',
   releaseUrl: '',
   downloadUrl: '',

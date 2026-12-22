@@ -75,7 +75,7 @@ export function TopBar({ onExport, onHelp }: { onExport: () => void; onHelp: () 
           </svg>
         </div>
         <div className="brand-name">
-          Chester <em>3.1</em>
+          Chester <em>3.2</em>
         </div>
       </div>
 

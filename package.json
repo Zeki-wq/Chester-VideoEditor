@@ -2,7 +2,7 @@
   "name": "chester",
   "productName": "Chester",
   "private": true,
-  "version": "3.1.0",
+  "version": "3.2.0",
   "description": "Chester — CapCut benzeri masaüstü video editörü",
   "author": "Chester",
   "type": "module",
@@ -55,7 +55,8 @@
       {
         "provider": "github",
         "owner": "Zeki-wq",
-        "repo": "Chester-VideoEditor"
+        "repo": "Chester-VideoEditor",
+        "releaseType": "release"
       }
     ],
     "asarUnpack": [

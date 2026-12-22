@@ -7,7 +7,7 @@ export function UpdateBadge() {
   const setDialogOpen = useUpdater((s) => s.setDialogOpen)
 
   const hasUpdate = state.status === 'available' || state.status === 'downloading' || state.status === 'downloaded'
-  let label = `v${state.currentVersion || '3.1.0'}`
+  let label = `v${state.currentVersion || '3.2.0'}`
   if (state.status === 'available') label = `Yeni: v${state.version}`
   else if (state.status === 'downloading') label = `İndiriliyor %${state.progress}`
   else if (state.status === 'downloaded') label = `v${state.version} Hazır`
@@ -56,7 +56,7 @@ export function UpdateDialog() {
       <div className="update-dialog">
         <div className="update-ver-row">
           <span>Mevcut sürüm</span>
-          <strong>v{state.currentVersion || '3.1.0'}</strong>
+          <strong>v{state.currentVersion || '3.2.0'}</strong>
         </div>
         {checkedLabel ? (
           <div className="update-ver-row">
