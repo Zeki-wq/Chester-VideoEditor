@@ -1,0 +1,523 @@
+/* ==================================================================
+   Chester 3.4 "Studio Grade" — overlay'ler, dialog'lar ve drawer'lar
+   Faz 5: toasts, modals, drawers, command palette, onboarding
+   @layer features — overlays and interactive compounds; @layer layout for geometry
+   ================================================================== */
+
+/* ---------- Toast (primitive) z-index ve visibilite ---------- */
+@layer features {
+  .ui-toast {
+    z-index: var(--z-toast);
+    inset: auto auto auto 0; /* sağ üst köşe */
+    margin: var(--space-2);
+  }
+  .ui-toast-top-right .ui-toast {
+    inset: auto 0 auto auto;
+    margin: var(--space-2);
+    top: var(--space-2);
+    right: var(--space-2);
+  }
+  .ui-toast-top-center .ui-toast {
+    inset: auto auto auto auto;
+    margin: 0 auto var(--space-2);
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100vw - var(--space-4));
+  }
+  .ui-toast-bottom-left .ui-toast {
+    inset: auto auto 0 0;
+    margin: var(--space-2);
+    bottom: var(--space-2);
+    left: var(--space-2);
+  }
+  .ui-toast-bottom-right .ui-toast {
+    inset: auto auto 0 0;
+    margin: var(--space-2);
+    bottom: var(--space-2);
+    right: var(--space-2);
+  }
+  .ui-toast-bottom-center .ui-toast {
+    inset: auto auto 0 auto;
+    margin: 0 auto var(--space-2);
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: var(--space-2);
+    width: max-content;
+    max-width: calc(100vw - var(--space-4));
+  }
+}
+
+/* ---------- Modal (primitive) ---------- */
+@layer features {
+  .ui-dialog-backdrop {
+    z-index: var(--z-dialog);
+  }
+  .ui-dialog {
+    z-index: var(--z-dialog);
+    max-width: calc(100vw - var(--space-4));
+    max-height: 86vh;
+  }
+  .ui-dialog-head {
+    gap: 12px;
+    padding: 16px 18px 13px;
+  }
+  .ui-dialog-title {
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .ui-dialog-desc {
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--text-2);
+  }
+  .ui-dialog-body {
+    padding: 16px 18px;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .ui-dialog-foot {
+    padding: 12px 18px;
+    gap: 8px;
+  }
+  .ui-dialog-close {
+    width: 28px;
+    height: 28px;
+    margin: -2px -4px 0 0;
+  }
+  .ui-dialog-close:hover {
+    background: var(--hover-strong);
+    color: var(--text-1);
+  }
+  .ui-dialog-close:focus-visible {
+    outline: 1.5px solid var(--accent);
+    outline-offset: -1.5px;
+  }
+}
+
+/* ---------- Drawer (rawer/geçirmece) ---------- */
+@layer features {
+  .drawer-host {
+    z-index: var(--z-drawer);
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    overflow-y: auto;
+  }
+  .drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg2);
+  }
+  .drawer-tabs {
+    display: flex;
+    gap: 3px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .drawer-tabs::-webkit-scrollbar { display: none; }
+  .drawer-tabs button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 7px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font-size: 11px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .drawer-tabs button:hover {
+    color: var(--text);
+    background: var(--panel);
+  }
+  .drawer-tabs button.active {
+    background: var(--accent-soft);
+    border-color: var(--accent-line);
+    color: var(--accent);
+  }
+  .drawer-close {
+    width: 24px;
+    height: 24px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--muted);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+  }
+  .drawer-close:hover {
+    background: var(--panel2);
+    color: var(--text);
+  }
+  .drawer-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px;
+    min-height: 0;
+  }
+  .drawer-empty {
+    height: 100%;
+    min-height: 180px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 6px;
+    color: var(--muted);
+    padding: 16px;
+  }
+  .drawer-empty strong {
+    color: var(--text);
+    font-size: 13px;
+  }
+  .drawer-empty span {
+    font-size: 11.5px;
+  }
+  .drawer-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 9px;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    background: var(--panel2);
+    color: var(--text);
+    font-size: 11.5px;
+  }
+  .drawer-btn:hover:not(:disabled) {
+    border-color: var(--line2);
+    background: var(--panel3);
+  }
+  .drawer-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .drawer-btn.icon {
+    padding: 6px 8px;
+  }
+  .drawer-primary {
+    width: 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border-radius: 7px;
+    border: 0;
+    background: var(--accent);
+    color: #161410;
+    font-weight: 600;
+    font-size: 12px;
+  }
+  .drawer-primary:hover {
+    filter: brightness(1.07);
+  }
+}
+
+/* ---------- Command Palette (Ctrl+K) ---------- */
+@layer features {
+  .cmd-palette {
+    z-index: var(--z-dialog);
+    width: min(540px, 92vw);
+    border-radius: var(--radius);
+    background: var(--panel);
+    border: 1px solid var(--line2);
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .cmd-palette-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg2);
+    color: var(--muted);
+  }
+  .cmd-palette-head input {
+    flex: 1;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font-size: 13px;
+    outline: none;
+  }
+  .cmd-palette-list {
+    max-height: 360px;
+    overflow-y: auto;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .cmd-palette-list::-webkit-scrollbar { display: none; }
+  .cmd-palette-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+    font-size: 12.5px;
+  }
+  .cmd-palette-row.active,
+  .cmd-palette-row:hover {
+    background: var(--panel2);
+    border-color: var(--accent-line);
+  }
+  .cmd-palette-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .cmd-palette-cat {
+    font-style: normal;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted2);
+  }
+  .cmd-palette-empty {
+    padding: 24px;
+    text-align: center;
+    color: var(--muted2);
+    font-size: 12px;
+  }
+  .cmd-palette-row svg,
+  .cmd-palette-row .Sparkles {
+    flex: none;
+    color: var(--text-3);
+  }
+}
+
+/* ---------- Overlay / inline dialog'lar (küçük modal'lar) ---------- */
+@layer features {
+  .ep-overlay-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-dialog);
+    background: color-mix(in srgb, var(--surface-0) 92%, transparent);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .ep-overlay {
+    background: var(--surface-1);
+    border: 1px solid var(--border-2);
+    border-radius: var(--radius-md);
+    padding: var(--space-4);
+    max-width: calc(100vw - var(--space-4));
+    max-height: 80vh;
+    overflow: auto;
+    z-index: var(--z-dialog);
+    width: 100%;
+    box-shadow: var(--shadow-1);
+  }
+  .ep-overlay-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--border-1);
+    margin: 0 0 var(--space-3) 0;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .ep-overlay-title {
+    color: var(--text-1);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .ep-overlay-desc {
+    color: var(--text-2);
+    font-size: 11px;
+    line-height: 1.4;
+  }
+  .ep-overlay-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    padding: var(--space-2) 0 0 0;
+    margin: var(--space-2) 0 0 0;
+    border-top: 1px solid var(--border-1);
+  }
+  .ep-overlay-foot .btn-ghost,
+  .ep-overlay-foot .btn-primary {
+    flex: none;
+  }
+}
+
+/* ---------- Tooltip (CSS-only, .ui-tip) ---------- */
+@layer features {
+  .ui-tip {
+    position: relative;
+    display: inline-inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .ui-tip::after {
+    content: attr(data-tip);
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    transform: translateX(-50%) translateY(6px);
+    padding: 4px 8px;
+    min-width: 120px;
+    font-size: 10px;
+    color: var(--text-1);
+    background: var(--surface-1);
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-sm);
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--dur-1) var(--ease-out);
+    z-index: var(--z-toast);
+  }
+  .ui-tip[data-key]::after {
+    content: attr(data-key);
+  }
+  .ui-tip:hover::after,
+  .ui-tip:focus-within::after {
+    opacity: 0.95;
+  }
+  .ui-tip[data-side='bottom']::after {
+    bottom: 100%;
+    transform: translateX(-50%) translateY(6px);
+  }
+  .ui-tip[data-side='right']::after {
+    bottom: auto;
+    top: 50%;
+    transform: translateX(6px) translateY(-50%);
+    left: 100%;
+  }
+  .ui-tip[data-side='left']::after {
+    bottom: auto;
+    top: 50%;
+    transform: translateX(-6px) translateY(-50%);
+    right: 100%;
+  }
+  .ui-tip:hover::after,
+  .ui-tip:focus-within::after {
+    opacity: 0.95;
+  }
+}
+
+/* ---------- Boş durum skeleton'lar ---------- */
+@layer features {
+  .ui-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-3);
+    color: var(--muted);
+  }
+  .ui-empty.compact {
+    min-height: 120px;
+  }
+  .ui-empty-icon {
+    width: 48px;
+    height: 48px;
+    flex-shrink: 0;
+    opacity: 0.6;
+  }
+  .ui-empty-title {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-1);
+  }
+  .ui-empty-desc {
+    font-size: 11px;
+    color: var(--muted2);
+    text-align: center;
+    max-width: 200px;
+  }
+  .ui-empty-action {
+    margin-top: var(--space-2);
+  }
+}
+
+/* ---------- Skeleton (yüklenme shimmer'i) ---------- */
+@layer features {
+  .ui-skeleton {
+    background: var(--surface-2);
+    border-radius: var(--radius-md);
+    animation: ui-skeleton 1.5s var(--ease-in-out) infinite;
+  }
+  @keyframes ui-skeleton {
+    0% { background-color: var(--surface-2); }
+    50% { background-color: var(--surface-3); }
+    100% { background-color: var(--surface-2); }
+  }
+  .ui-skeleton-text {
+    height: 12px;
+    border-radius: var(--radius-sm);
+    animation: ui-skeleton 1.5s var(--ease-in-out) infinite;
+  }
+  .ui-skeleton-line {
+    height: 16px;
+    border-radius: var(--radius-sm);
+    animation: ui-skeleton 1.5s var(--ease-in-out) infinite;
+  }
+  .ui-skeleton-button {
+    width: 80px;
+    height: 28px;
+    border-radius: var(--radius-md);
+    animation: ui-skeleton 1.5s var(--ease-in-out) infinite;
+  }
+}
+
+/* ---------- Spinner (döner ikon) ---------- */
+@layer features {
+  .ui-spinner {
+    width: 20px;
+    height: 20px;
+    animation: ui-spinner 800ms var(--ease-in-out) infinite;
+  }
+  @keyframes ui-spinner {
+    to { transform: rotate(360deg); }
+  }
+}
+
+/* ---------- Progress inline (balken) ---------- */
+@layer features {
+  .ui-progress {
+    width: 100%;
+    height: 6px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-3);
+    overflow: hidden;
+  }
+  .ui-progress-fill {
+    height: 100%;
+    background: var(--accent);
+    width: 0%;
+    transition: width var(--dur-1) var(--ease-out);
+  }
+}
+
+/* ---------- Hata / başarılı toast tonları ---------- */
+@layer features {
+  .ui-toast.tone-ok .ui-toast-icon { color: var(--ok); }
+  .ui-toast.tone-warn .ui-toast-icon { color: var(--warn); }
+  .ui-toast.tone-danger .ui-toast-icon { color: var(--danger); }
+}

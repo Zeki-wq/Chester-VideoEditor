@@ -128,6 +128,31 @@ function saveTheme(theme: AppTheme): void {
   }
 }
 
+function loadOnboarding(): { firstRun: boolean; stepsCompleted: string[] } {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return { firstRun: true, stepsCompleted: [] }
+    const raw = window.localStorage.getItem('chester.onboarding.v1')
+    if (raw === null) return { firstRun: true, stepsCompleted: [] }
+    const parsed = JSON.parse(raw)
+    if (typeof parsed?.firstRun === 'boolean' && Array.isArray(parsed.stepsCompleted)) {
+      return parsed
+    }
+  } catch {
+    // yoksay
+  }
+  return { firstRun: true, stepsCompleted: [] }
+}
+
+function saveOnboarding(onboarding: { firstRun: boolean; stepsCompleted: string[] }): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem('chester.onboarding.v1', JSON.stringify(onboarding))
+    }
+  } catch {
+    // yoksay
+  }
+}
+
 function loadWorkspaceMode(): WorkspaceMode {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return 'pro'
@@ -672,6 +697,7 @@ interface EditorState {
   sourceOut: number
   historyLabels: string[]
   futureLabels: string[]
+  onboarding: { firstRun: boolean; stepsCompleted: string[] }
 
   setView: (view: 'home' | 'editor') => void
   setDrawer: (drawer: DrawerKind | null) => void
@@ -872,6 +898,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   proxyBusy: {},
   workspaceMode: loadWorkspaceMode(),
   theme: loadTheme(),
+  onboarding: loadOnboarding(),
   playbackRate: 1,
   view: 'home',
   recents: loadRecents(),
