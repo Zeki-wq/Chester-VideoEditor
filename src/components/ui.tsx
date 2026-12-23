@@ -1,4 +1,11 @@
-import { createContext, useContext, useEffect, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Switch, cx } from './primitives'
+
+export * from './primitives'
+
+/* ------------------------------------------------------------------ */
+/* IconButton — 24 / 28 / 32px hedefler, aria-label zorunlu             */
+/* ------------------------------------------------------------------ */
 
 export function IconButton({
   children,
@@ -9,6 +16,10 @@ export function IconButton({
   disabled,
   className = '',
   title,
+  size = 'md',
+  ariaPressed,
+  ariaExpanded,
+  ariaHasPopup,
 }: {
   children: ReactNode
   label?: string
@@ -18,20 +29,38 @@ export function IconButton({
   disabled?: boolean
   className?: string
   title?: string
+  size?: 'sm' | 'md' | 'lg'
+  ariaPressed?: boolean
+  ariaExpanded?: boolean
+  ariaHasPopup?: boolean
 }) {
+  const cls = cx(
+    'icon-btn',
+    size !== 'md' && `icon-btn-${size}`,
+    active && 'active',
+    danger && 'danger',
+    className,
+  )
   return (
     <button
       type="button"
-      className={`icon-btn ${active ? 'active' : ''} ${danger ? 'danger' : ''} ${className}`}
+      className={cls}
       onClick={onClick}
       disabled={disabled}
       title={title ?? label}
       aria-label={label}
+      aria-pressed={ariaPressed}
+      aria-expanded={ariaExpanded}
+      aria-haspopup={ariaHasPopup}
     >
       {children}
     </button>
   )
 }
+
+/* ------------------------------------------------------------------ */
+/* Button — primary / secondary / soft / ghost / danger                 */
+/* ------------------------------------------------------------------ */
 
 export function Button({
   children,
@@ -41,27 +70,43 @@ export function Button({
   disabled,
   className = '',
   title,
+  icon,
+  type = 'button',
+  ariaLabel,
 }: {
   children: ReactNode
   onClick?: () => void
-  variant?: 'ghost' | 'primary' | 'soft' | 'danger'
+  variant?: 'ghost' | 'primary' | 'secondary' | 'soft' | 'danger'
   size?: 'sm' | 'md' | 'lg'
   disabled?: boolean
   className?: string
   title?: string
+  icon?: ReactNode
+  type?: 'button' | 'submit' | 'reset'
+  ariaLabel?: string
 }) {
   return (
     <button
-      type="button"
-      className={`btn ${variant} ${size !== 'md' ? `btn-${size}` : ''} ${className}`}
+      type={type}
+      className={cx('btn', variant, size !== 'md' && `btn-${size}`, className)}
       onClick={onClick}
       disabled={disabled}
       title={title}
+      aria-label={ariaLabel}
     >
+      {icon ? (
+        <span className="btn-icon" aria-hidden>
+          {icon}
+        </span>
+      ) : null}
       {children}
     </button>
   )
 }
+
+/* ------------------------------------------------------------------ */
+/* Slider                                                              */
+/* ------------------------------------------------------------------ */
 
 export function Slider({
   label,
@@ -73,6 +118,7 @@ export function Slider({
   format,
   disabled,
   className = '',
+  hideLabel,
 }: {
   label: string
   value: number
@@ -83,12 +129,14 @@ export function Slider({
   format?: (v: number) => string
   disabled?: boolean
   className?: string
+  hideLabel?: boolean
 }) {
+  const text = format ? format(value) : value.toFixed(2)
   return (
-    <div className={`slider ${className} ${disabled ? 'disabled' : ''}`}>
+    <div className={cx('slider', disabled && 'disabled', className)}>
       <div className="slider-top">
-        <span className="slider-label">{label}</span>
-        <span className="slider-value">{format ? format(value) : value.toFixed(2)}</span>
+        {!hideLabel ? <span className="slider-label">{label}</span> : <span />}
+        <span className="slider-value">{text}</span>
       </div>
       <input
         type="range"
@@ -97,11 +145,17 @@ export function Slider({
         step={step}
         value={value}
         disabled={disabled}
+        aria-label={label}
+        aria-valuetext={text}
         onChange={(e) => onChange(parseFloat(e.target.value))}
       />
     </div>
   )
 }
+
+/* ------------------------------------------------------------------ */
+/* NumberField / ColorField                                            */
+/* ------------------------------------------------------------------ */
 
 export function NumberField({
   label,
@@ -111,6 +165,8 @@ export function NumberField({
   max,
   step = 1,
   suffix,
+  disabled,
+  hideLabel,
 }: {
   label: string
   value: number
@@ -119,10 +175,12 @@ export function NumberField({
   max?: number
   step?: number
   suffix?: string
+  disabled?: boolean
+  hideLabel?: boolean
 }) {
   return (
-    <label className="number-field">
-      <span>{label}</span>
+    <label className={cx('number-field', hideLabel && 'hide-label')}>
+      {!hideLabel ? <span>{label}</span> : null}
       <div className="number-wrap">
         <input
           type="number"
@@ -130,6 +188,8 @@ export function NumberField({
           min={min}
           max={max}
           step={step}
+          disabled={disabled}
+          aria-label={hideLabel ? label : undefined}
           onChange={(e) => {
             const v = parseFloat(e.target.value)
             if (!Number.isNaN(v)) onChange(v)
@@ -161,51 +221,11 @@ export function ColorField({
   )
 }
 
-export interface SelectOption {
-  value: string
-  label: string
-}
+/* ------------------------------------------------------------------ */
+/* Inspector sekmeleri: hangi sekme aktifse yalnız o sekmeye ait       */
+/* Section'lar render edilir.                                          */
+/* ------------------------------------------------------------------ */
 
-export function Select({
-  value,
-  options,
-  onChange,
-  placeholder,
-  disabled,
-  style,
-}: {
-  value: string
-  options: SelectOption[]
-  onChange: (v: string) => void
-  placeholder?: string
-  disabled?: boolean
-  style?: React.CSSProperties
-}) {
-  return (
-    <select
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      disabled={disabled}
-      style={{
-        width: '100%',
-        padding: '6px 8px',
-        fontSize: 11,
-        background: 'var(--panel2)',
-        border: '1px solid var(--line)',
-        borderRadius: 5,
-        color: 'var(--text)',
-        ...style,
-      }}
-    >
-      {placeholder && <option value="">{placeholder}</option>}
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>{o.label}</option>
-      ))}
-    </select>
-  )
-}
-
-/** Inspector sekmeleri: hangi sekme aktifse yalnız o sekmeye ait Section'lar render edilir. */
 export const SectionTabsContext = createContext<string | null>(null)
 
 export function Section({
@@ -234,23 +254,47 @@ export function Section({
   )
 }
 
+/* ------------------------------------------------------------------ */
+/* Segmented — roving klavye navigasyonu                               */
+/* ------------------------------------------------------------------ */
+
 export function Segmented<T extends string>({
   options,
   value,
   onChange,
+  ariaLabel,
 }: {
   options: Array<{ value: T; label: string }>
   value: T
   onChange: (v: T) => void
+  ariaLabel?: string
 }) {
+  const refs = useRef<Array<HTMLButtonElement | null>>([])
+  const onKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let next = index
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (index + 1) % options.length
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (index - 1 + options.length) % options.length
+    else if (e.key === 'Home') next = 0
+    else if (e.key === 'End') next = options.length - 1
+    else return
+    e.preventDefault()
+    onChange(options[next].value)
+    refs.current[next]?.focus()
+  }
   return (
-    <div className="segmented">
-      {options.map((o) => (
+    <div className="segmented ui-segmented" role="group" aria-label={ariaLabel}>
+      {options.map((o, i) => (
         <button
           key={o.value}
+          ref={(el) => {
+            refs.current[i] = el
+          }}
           type="button"
           className={value === o.value ? 'active' : ''}
+          aria-pressed={value === o.value}
+          tabIndex={value === o.value ? 0 : -1}
           onClick={() => onChange(o.value)}
+          onKeyDown={(e) => onKeyDown(e, i)}
         >
           {o.label}
         </button>
@@ -258,6 +302,10 @@ export function Segmented<T extends string>({
     </div>
   )
 }
+
+/* ------------------------------------------------------------------ */
+/* Toggle / Switch                                                     */
+/* ------------------------------------------------------------------ */
 
 export function Toggle({
   checked,
@@ -268,16 +316,12 @@ export function Toggle({
   onChange: (v: boolean) => void
   label: string
 }) {
-  return (
-    <label className="toggle">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      <span className="track">
-        <span className="thumb" />
-      </span>
-      <span className="toggle-label">{label}</span>
-    </label>
-  )
+  return <Switch checked={checked} onChange={onChange} label={label} />
 }
+
+/* ------------------------------------------------------------------ */
+/* Modal (legacy uyumlu)                                               */
+/* ------------------------------------------------------------------ */
 
 export function Modal({
   open,

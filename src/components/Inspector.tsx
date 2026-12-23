@@ -48,6 +48,7 @@ import {
   Section,
   SectionTabsContext,
   Segmented,
+  Select,
   Slider,
   Toggle,
 } from './ui'
@@ -465,16 +466,12 @@ function ClipInspector({ clip }: { clip: Clip }) {
           />
           <label className="select-field">
             <span>Karışım modu</span>
-            <select
+            <Select
               value={clip.blendMode}
-              onChange={(e) => updateClip(clip.id, { blendMode: e.target.value as Clip['blendMode'] })}
-            >
-              {BLEND_MODES.map((b) => (
-                <option key={b.value} value={b.value}>
-                  {b.label}
-                </option>
-              ))}
-            </select>
+              options={BLEND_MODES.map((b) => ({ value: b.value, label: b.label }))}
+              onChange={(v) => updateClip(clip.id, { blendMode: v as Clip['blendMode'] })}
+              ariaLabel="Karışım modu"
+            />
           </label>
           <p className="micro-hint">Altındaki tüm video katmanlarına renk, LUT, efekt ve maske uygular.</p>
         </Section>
@@ -571,16 +568,12 @@ function ClipInspector({ clip }: { clip: Clip }) {
 
           <label className="select-field">
             <span>Karışım modu</span>
-            <select
+            <Select
               value={clip.blendMode}
-              onChange={(e) => updateClip(clip.id, { blendMode: e.target.value as Clip['blendMode'] })}
-            >
-              {BLEND_MODES.map((b) => (
-                <option key={b.value} value={b.value}>
-                  {b.label}
-                </option>
-              ))}
-            </select>
+              options={BLEND_MODES.map((b) => ({ value: b.value, label: b.label }))}
+              onChange={(v) => updateClip(clip.id, { blendMode: v as Clip['blendMode'] })}
+              ariaLabel="Karışım modu"
+            />
           </label>
 
           {clip.type !== 'text' ? (
@@ -703,16 +696,12 @@ function ClipInspector({ clip }: { clip: Clip }) {
         <Section title="Maske" tab="visual" right={<Crop size={14} />}>
           <label className="select-field">
             <span>Şekil</span>
-            <select
+            <Select
               value={clip.mask?.shape ?? 'none'}
-              onChange={(e) => updateMask(clip.id, { shape: e.target.value as MaskShape })}
-            >
-              {MASK_SHAPES.map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
+              options={MASK_SHAPES.map((m) => ({ value: m.value, label: m.label }))}
+              onChange={(v) => updateMask(clip.id, { shape: v as MaskShape })}
+              ariaLabel="Maske şekli"
+            />
           </label>
           {(clip.mask?.shape ?? 'none') !== 'none' ? (
             <>
@@ -1018,17 +1007,12 @@ function ClipInspector({ clip }: { clip: Clip }) {
         <Section title="3D LUT" tab="color" right={<Wand2 size={14} />}>
           <label className="select-field">
             <span>LUT dosyası</span>
-            <select
+            <Select
               value={clip.lutId ?? ''}
-              onChange={(e) => setLut(clip.id, e.target.value || undefined, clip.lutAmount ?? 1)}
-            >
-              <option value="">Yok</option>
-              {luts.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.title}
-                </option>
-              ))}
-            </select>
+              options={[{ value: '', label: 'Yok' }, ...luts.map((l) => ({ value: l.id, label: l.title }))]}
+              onChange={(v) => setLut(clip.id, v || undefined, clip.lutAmount ?? 1)}
+              ariaLabel="LUT dosyası"
+            />
           </label>
           {clip.lutId ? (
             <Slider
@@ -1143,18 +1127,14 @@ function ClipInspector({ clip }: { clip: Clip }) {
                         return (
                           <label key={p.key} className="select-field">
                             <span>{p.label}</span>
-                            <select
+                            <Select
                               value={String(fx.params[p.key] ?? p.default)}
-                              onChange={(e) =>
-                                updateEffect(clip.id, fx.id, { params: { ...fx.params, [p.key]: e.target.value } })
+                              options={(p.options ?? []).map((o) => ({ value: o.value, label: o.label }))}
+                              onChange={(v) =>
+                                updateEffect(clip.id, fx.id, { params: { ...fx.params, [p.key]: v } })
                               }
-                            >
-                              {p.options?.map((o) => (
-                                <option key={o.value} value={o.value}>
-                                  {o.label}
-                                </option>
-                              ))}
-                            </select>
+                              ariaLabel={p.label}
+                            />
                           </label>
                         )
                       }
@@ -1252,30 +1232,26 @@ function ClipInspector({ clip }: { clip: Clip }) {
       <Section title="Geçiş" tab="finish">
         <label className="select-field">
           <span>Giriş geçişi</span>
-          <select
+          <Select
             value={clip.transitionIn.kind}
-            onChange={(e) =>
+            options={[
+              ...(!TRANSITION_KINDS.has(clip.transitionIn.kind)
+                ? [{ value: clip.transitionIn.kind, label: clip.transitionIn.kind }]
+                : []),
+              ...Object.entries(TRANSITION_GROUPS).flatMap(([category, items]) =>
+                items.map((t) => ({ value: t.kind, label: t.label, hint: category })),
+              ),
+            ]}
+            onChange={(v) =>
               updateClip(clip.id, {
                 transitionIn: {
-                  kind: e.target.value as TransitionKind,
+                  kind: v as TransitionKind,
                   duration: clip.transitionIn.duration || 0.6,
                 },
               })
             }
-          >
-            {!TRANSITION_KINDS.has(clip.transitionIn.kind) ? (
-              <option value={clip.transitionIn.kind}>{clip.transitionIn.kind}</option>
-            ) : null}
-            {Object.entries(TRANSITION_GROUPS).map(([category, items]) => (
-              <optgroup key={category} label={category}>
-                {items.map((t) => (
-                  <option key={t.kind} value={t.kind}>
-                    {t.label}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
+            ariaLabel="Giriş geçişi"
+          />
         </label>
         <Slider
           label="Giriş süresi"
@@ -1289,30 +1265,26 @@ function ClipInspector({ clip }: { clip: Clip }) {
         />
         <label className="select-field">
           <span>Çıkış geçişi</span>
-          <select
+          <Select
             value={clip.transitionOut.kind}
-            onChange={(e) =>
+            options={[
+              ...(!TRANSITION_KINDS.has(clip.transitionOut.kind)
+                ? [{ value: clip.transitionOut.kind, label: clip.transitionOut.kind }]
+                : []),
+              ...Object.entries(TRANSITION_GROUPS).flatMap(([category, items]) =>
+                items.map((t) => ({ value: t.kind, label: t.label, hint: category })),
+              ),
+            ]}
+            onChange={(v) =>
               updateClip(clip.id, {
                 transitionOut: {
-                  kind: e.target.value as TransitionKind,
+                  kind: v as TransitionKind,
                   duration: clip.transitionOut.duration || 0.6,
                 },
               })
             }
-          >
-            {!TRANSITION_KINDS.has(clip.transitionOut.kind) ? (
-              <option value={clip.transitionOut.kind}>{clip.transitionOut.kind}</option>
-            ) : null}
-            {Object.entries(TRANSITION_GROUPS).map(([category, items]) => (
-              <optgroup key={category} label={category}>
-                {items.map((t) => (
-                  <option key={t.kind} value={t.kind}>
-                    {t.label}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
+            ariaLabel="Çıkış geçişi"
+          />
         </label>
         <Slider
           label="Çıkış süresi"
@@ -1664,16 +1636,12 @@ function ClipInspector({ clip }: { clip: Clip }) {
           />
           <label className="select-field">
             <span>Yazı tipi</span>
-            <select
+            <Select
               value={text.fontFamily}
-              onChange={(e) => updateText(clip.id, { fontFamily: e.target.value })}
-            >
-              {fontOptions(fonts).map((f) => (
-                <option key={f.value} value={f.value}>
-                  {f.label}
-                </option>
-              ))}
-            </select>
+              options={fontOptions(fonts).map((f) => ({ value: f.value, label: f.label }))}
+              onChange={(v) => updateText(clip.id, { fontFamily: v })}
+              ariaLabel="Yazı tipi"
+            />
           </label>
           <Slider
             label="Boyut"
@@ -1837,29 +1805,21 @@ function ClipInspector({ clip }: { clip: Clip }) {
           ) : null}
           <label className="select-field">
             <span>Giriş animasyonu</span>
-            <select
+            <Select
               value={text.animation}
-              onChange={(e) => updateText(clip.id, { animation: e.target.value as TextAnimation })}
-            >
-              {TEXT_ANIMATIONS.map((a) => (
-                <option key={a.value} value={a.value}>
-                  {a.label}
-                </option>
-              ))}
-            </select>
+              options={TEXT_ANIMATIONS.map((a) => ({ value: a.value, label: a.label }))}
+              onChange={(v) => updateText(clip.id, { animation: v as TextAnimation })}
+              ariaLabel="Giriş animasyonu"
+            />
           </label>
           <label className="select-field">
             <span>Çıkış animasyonu</span>
-            <select
+            <Select
               value={text.animationOut}
-              onChange={(e) => updateText(clip.id, { animationOut: e.target.value as TextAnimation })}
-            >
-              {TEXT_ANIMATIONS.map((a) => (
-                <option key={a.value} value={a.value}>
-                  {a.label}
-                </option>
-              ))}
-            </select>
+              options={TEXT_ANIMATIONS.map((a) => ({ value: a.value, label: a.label }))}
+              onChange={(v) => updateText(clip.id, { animationOut: v as TextAnimation })}
+              ariaLabel="Çıkış animasyonu"
+            />
           </label>
           <Slider
             label="Animasyon süresi"
@@ -1962,13 +1922,12 @@ function ProjectInspector() {
         </div>
         <label className="select-field">
           <span>Kare hızı</span>
-          <select value={project.fps} onChange={(e) => setProjectSettings({ fps: parseInt(e.target.value, 10) })}>
-            <option value={24}>24 fps</option>
-            <option value={25}>25 fps</option>
-            <option value={30}>30 fps</option>
-            <option value={50}>50 fps</option>
-            <option value={60}>60 fps</option>
-          </select>
+          <Select
+            value={String(project.fps)}
+            options={[24, 25, 30, 50, 60].map((f) => ({ value: String(f), label: String(f) + ' fps' }))}
+            onChange={(v) => setProjectSettings({ fps: parseInt(v, 10) })}
+            ariaLabel="Kare hızı"
+          />
         </label>
         <ColorField
           label="Arka plan"
@@ -2062,17 +2021,13 @@ function ProjectInspector() {
                   )}
                   <label className="select-field">
                     <span>Konum</span>
-                    <select
+                    <Select
                       value={wm.position}
                       disabled={wm.tiled}
-                      onChange={(e) => updateWm({ position: e.target.value as WatermarkPosition })}
-                    >
-                      {positions.map((pos) => (
-                        <option key={pos.id} value={pos.id}>
-                          {pos.label}
-                        </option>
-                      ))}
-                    </select>
+                      options={positions.map((pos) => ({ value: pos.id, label: pos.label }))}
+                      onChange={(v) => updateWm({ position: v as WatermarkPosition })}
+                      ariaLabel="Filigran konumu"
+                    />
                   </label>
                   <Toggle
                     label="Tekrarlı (Döşeme / Koruma)"
