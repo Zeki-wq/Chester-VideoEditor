@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Chester 3.4 "Studio Grade" Professional Video Editor Logo -->
+<!-- Brand colors: Graphite #131416, Warm Brass #c9975b -->
+<!-- Generated from Code_Generated_Image_1.png center accent #E5B942 -->
+<svg viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg">
+  <!-- Background: Graphite -->
+  <rect width="256" height="256" fill="#131416"/>
+  <!-- Brass accent: Warm brass #E5B942 (from generated image) / #c9975b (brand) -->
+  <!-- Stylized "C" shape for Chester Video Editor -->
+  <path d="M32 128 
+           C32 80 64 48 128 48 
+           C192 48 224 80 224 128 
+           C224 176 192 224 128 224 
+           C64 224 32 176 32 128Z"
+        fill="#E5B942"/>
+  <!-- Inner cut for modern look -->
+  <path d="M48 144 
+           C48 112 80 80 128 80 
+           C176 80 208 112 208 144 
+           C208 176 176 208 128 208 
+           C80 208 48 176 48 144Z"
+        fill="#131416"/>
+  <!-- Highlight glint (subtle, no actual glow) -->
+  <path d="M64 96 L96 64 L128 96" 
+        stroke="#ffffff1a" 
+        stroke-width="2"
+        fill="none"/>
+  <!-- Text-free: symbol-only mark -->
+</svg>
