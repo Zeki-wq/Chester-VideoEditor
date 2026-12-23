@@ -68,7 +68,8 @@ import {
   type CustomChainPreset,
 } from './lib/customPresets'
 import { emitLiveTime, getLiveTime } from './lib/playbackBus'
-import { addRecent, loadRecents, removeRecent, baseName, type RecentItem } from './lib/recents'
+import { addRecent, loadRecents, removeRecent, updateRecent, baseName, type RecentItem, type RecentMeta } from './lib/recents'
+import { cacheDataUrlThumbnail, cacheProjectThumbnail, removeRecentThumbnail } from './lib/thumbnails'
 import { GRAPHIC_TEMPLATES } from './lib/graphicTemplates'
 
 export type LeftTab = 'media' | 'effects' | 'transitions' | 'text' | 'library' | 'sfx'
@@ -801,6 +802,50 @@ interface EditorState {
   relinkAssets: () => Promise<number>
 }
 
+/* ---- Son projeler / videolar: meta + kapak önbelleği ---- */
+function trackVideoRecent(asset: Asset): RecentItem[] | null {
+  if (asset.kind !== 'video' || !asset.path) return null
+  const meta: RecentMeta = {
+    size: asset.size,
+    duration: asset.duration,
+    width: asset.width,
+    height: asset.height,
+    updatedAt: Date.now(),
+    thumbnail: 'idb',
+  }
+  const list = addRecent('video', asset.path, meta)
+  if (asset.thumbnail) {
+    void cacheDataUrlThumbnail(`video:${asset.path.toLowerCase()}`, asset.thumbnail)
+  }
+  // Boyut bilinmiyorsa (ör. yalnız yolla eklenen varlık) diskten tamamla.
+  if ((!asset.size || asset.size <= 0) && bridge?.fileStat) {
+    const path = asset.path
+    void bridge
+      .fileStat(path)
+      .then((stat) => {
+        if (stat?.exists && stat.size > 0) updateRecent('video', path, { size: stat.size })
+      })
+      .catch(() => undefined)
+  }
+  return list
+}
+
+function trackProjectRecent(path: string, project: Project, assets: Asset[], size?: number): RecentItem[] {
+  const meta: RecentMeta = {
+    duration: projectDuration(project),
+    width: project.width,
+    height: project.height,
+    fps: project.fps,
+    clipCount: project.clips.length,
+    updatedAt: Date.now(),
+    thumbnail: 'idb',
+  }
+  if (size && size > 0) meta.size = size
+  const list = addRecent('project', path, meta)
+  void cacheProjectThumbnail(`project:${path.toLowerCase()}`, assets)
+  return list
+}
+
 export const useEditor = create<EditorState>((set, get) => ({
   project: emptyProject(),
   assets: [],
@@ -1112,7 +1157,10 @@ export const useEditor = create<EditorState>((set, get) => ({
   },
 
   refreshRecents: () => set({ recents: loadRecents() }),
-  forgetRecent: (id) => set({ recents: removeRecent(id) }),
+  forgetRecent: (id) => {
+    void removeRecentThumbnail(id)
+    set({ recents: removeRecent(id) })
+  },
 
   newProject: () => {
     set({
@@ -1140,6 +1188,7 @@ export const useEditor = create<EditorState>((set, get) => ({
     }
     const res = await bridge.readProject(path)
     if (!res) {
+      void removeRecentThumbnail(`project:${path.toLowerCase()}`)
       set({ recents: removeRecent(`project:${path.toLowerCase()}`) })
       get().notify('Proje dosyası bulunamadı (taşınmış veya silinmiş olabilir)')
       return false
@@ -1164,7 +1213,7 @@ export const useEditor = create<EditorState>((set, get) => ({
         autosavePending: null,
         autosaveAt: null,
         view: 'editor',
-        recents: addRecent('project', res.path, res.size),
+        recents: trackProjectRecent(res.path, project, assets, res.size),
       })
       emitLiveTime(0)
       const missing = assets.filter((a) => a.missing).length
@@ -1590,19 +1639,14 @@ export const useEditor = create<EditorState>((set, get) => ({
       importBusy: false,
       selected: project.clips.slice(-loaded.length).map((c) => c.id),
     })
-    for (const a of loaded) {
-      if (a.kind === 'video' && a.path) addRecent('video', a.path, a.size, a.name)
-    }
+    for (const a of loaded) trackVideoRecent(a)
     set({ recents: loadRecents() })
     get().notify(`${loaded.length} medya eklendi`)
     return loaded
   },
 
   addAsset: (asset) => {
-    if (asset.kind === 'video' && asset.path) {
-      addRecent('video', asset.path, asset.size, asset.name)
-      set({ recents: loadRecents() })
-    }
+    if (trackVideoRecent(asset)) set({ recents: loadRecents() })
     get().pushHistory(true)
     let project = get().project
     let track = project.tracks.find((t) => t.type === (asset.kind === 'audio' ? 'audio' : 'video') && !t.locked)
@@ -2780,10 +2824,16 @@ export const useEditor = create<EditorState>((set, get) => ({
     }
     const { project, assets } = get()
     flushAutosave()
-    const file = await bridge.saveProject(JSON.stringify(serializeProject(syncProjectSequences(project), assets), null, 2))
+    const synced = syncProjectSequences(project)
+    const file = await bridge.saveProject(JSON.stringify(serializeProject(synced, assets), null, 2))
     if (file) {
       clearAutosave()
-      set({ autosavePending: null, autosaveAt: Date.now(), recents: addRecent('project', file) })
+      const stat = bridge.fileStat ? await bridge.fileStat(file).catch(() => null) : null
+      set({
+        autosavePending: null,
+        autosaveAt: Date.now(),
+        recents: trackProjectRecent(file, synced, assets, stat?.size),
+      })
       get().notify('Proje kaydedildi')
     }
     return file
@@ -2813,7 +2863,7 @@ export const useEditor = create<EditorState>((set, get) => ({
         autosavePending: null,
         autosaveAt: null,
         view: 'editor',
-        recents: addRecent('project', res.path),
+        recents: trackProjectRecent(res.path, project, assets),
       })
       const missing = assets.filter((a) => a.missing).length
       if (missing) {

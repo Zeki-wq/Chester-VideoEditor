@@ -655,8 +655,11 @@ let mainWin = null
 
 function createWindow() {
   const area = screen.getPrimaryDisplay().workAreaSize
-  const width = Math.min(1520, Math.max(1120, area.width - 40))
-  const height = Math.min(960, Math.max(680, area.height - 40))
+  // QA için pencere boyutu geçersiz kılınabilir (KURGU_WIDTH / KURGU_HEIGHT).
+  const envW = Number(process.env.KURGU_WIDTH)
+  const envH = Number(process.env.KURGU_HEIGHT)
+  const width = envW >= 1120 ? Math.round(envW) : Math.min(1520, Math.max(1120, area.width - 40))
+  const height = envH >= 680 ? Math.round(envH) : Math.min(960, Math.max(680, area.height - 40))
 
   const win = new BrowserWindow({
     width,

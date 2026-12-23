@@ -73,6 +73,8 @@ for (const name of selected) {
     ? path.resolve(shotFlag !== 'true' ? shotFlag : path.join(outDir, `${label}.png`))
     : null
   const env = { ...process.env, KURGU_TEST: scriptPath }
+  if (flags.get('width')) env.KURGU_WIDTH = flags.get('width')
+  if (flags.get('height')) env.KURGU_HEIGHT = flags.get('height')
   delete env.KURGU_TEST_SHOT
   if (screenshotPath) env.KURGU_TEST_SHOT = screenshotPath
 

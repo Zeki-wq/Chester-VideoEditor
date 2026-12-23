@@ -14,7 +14,7 @@
     "app": "node scripts/dev.mjs",
     "dist": "npm run build && electron-builder --win nsis",
     "preview": "vite preview",
-    "test": "node --test tests/core.test.ts tests/store.test.ts",
+    "test": "node --test tests/core.test.ts tests/store.test.ts tests/recents.test.ts",
     "qa:ui": "node scripts/qa/runner.mjs all"
   },
   "dependencies": {
