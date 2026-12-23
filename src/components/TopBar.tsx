@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Bookmark,
   Bot,
+  Check,
   ChevronDown,
   CircleHelp,
   Download,
@@ -22,6 +23,24 @@ import { UpdateBadge } from './UpdateDialog'
 import { useAiBridgeUI } from './AIConnectDialog'
 import { ThemePicker } from './ThemePicker'
 
+const ASPECTS = [
+  { label: '16:9', w: 1920, h: 1080 },
+  { label: '9:16', w: 1080, h: 1920 },
+  { label: '1:1', w: 1080, h: 1080 },
+  { label: '4:5', w: 1080, h: 1350 },
+]
+
+function gcd(a: number, b: number): number {
+  let x = Math.abs(Math.round(a))
+  let y = Math.abs(Math.round(b))
+  while (y) {
+    const t = y
+    y = x % y
+    x = t
+  }
+  return x || 1
+}
+
 export function TopBar({ onExport, onHelp }: { onExport: () => void; onHelp: () => void }) {
   const project = useEditor((s) => s.project)
   const setProjectSettings = useEditor((s) => s.setProjectSettings)
@@ -33,7 +52,9 @@ export function TopBar({ onExport, onHelp }: { onExport: () => void; onHelp: () 
   const canRedo = useEditor((s) => s.future.length > 0)
   const aiEnabled = useAiBridgeUI((s) => !!s.info?.enabled)
   const [winOpen, setWinOpen] = useState(false)
+  const [aspectOpen, setAspectOpen] = useState(false)
   const winMenuRef = useRef<HTMLDivElement>(null)
+  const aspectRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!winOpen) return
@@ -42,21 +63,43 @@ export function TopBar({ onExport, onHelp }: { onExport: () => void; onHelp: () 
         setWinOpen(false)
       }
     }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setWinOpen(false)
+    }
     window.addEventListener('pointerdown', onDown)
-    return () => window.removeEventListener('pointerdown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
   }, [winOpen])
+
+  useEffect(() => {
+    if (!aspectOpen) return
+    const onDown = (e: PointerEvent) => {
+      if (aspectRef.current && !aspectRef.current.contains(e.target as Node)) {
+        setAspectOpen(false)
+      }
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAspectOpen(false)
+    }
+    window.addEventListener('pointerdown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [aspectOpen])
 
   const openPanel = (kind: DrawerKind) => {
     useEditor.getState().toggleDrawer(kind)
     setWinOpen(false)
   }
 
-  const aspects = [
-    { label: '16:9', w: 1920, h: 1080 },
-    { label: '9:16', w: 1080, h: 1920 },
-    { label: '1:1', w: 1080, h: 1080 },
-    { label: '4:5', w: 1080, h: 1350 },
-  ]
+  const matchedAspect = ASPECTS.find((a) => project.width === a.w && project.height === a.h)
+  const g = gcd(project.width, project.height)
+  const ratioLabel = matchedAspect ? matchedAspect.label : `${Math.round(project.width / g)}:${Math.round(project.height / g)}`
 
   return (
     <header className="topbar">
@@ -74,9 +117,7 @@ export function TopBar({ onExport, onHelp }: { onExport: () => void; onHelp: () 
             <path d="M14.4 12.6v6.8l5.6-3.4z" fill="currentColor" />
           </svg>
         </div>
-        <div className="brand-name">
-          Chester <em>3.2</em>
-        </div>
+        <div className="brand-name">Chester</div>
       </div>
 
       <input
@@ -85,6 +126,7 @@ export function TopBar({ onExport, onHelp }: { onExport: () => void; onHelp: () 
         spellCheck={false}
         onChange={(e) => useEditor.setState({ project: { ...project, name: e.target.value } })}
         title="Proje adı"
+        aria-label="Proje adı"
       />
 
       <div className="topbar-center">
@@ -106,26 +148,57 @@ export function TopBar({ onExport, onHelp }: { onExport: () => void; onHelp: () 
             Pro
           </button>
         </div>
-        <div className="aspect-chips">
-          {aspects.map((a) => (
-            <button
-              key={a.label}
-              type="button"
-              className={project.width === a.w && project.height === a.h ? 'active' : ''}
-              onClick={() => setProjectSettings({ width: a.w, height: a.h })}
-              title={`${a.w} × ${a.h}`}
-            >
-              {a.label}
-            </button>
-          ))}
+
+        <div className="aspect-menu-wrap" ref={aspectRef}>
+          <button
+            type="button"
+            className={`aspect-menu-btn ${aspectOpen ? 'open' : ''}`}
+            onClick={() => setAspectOpen((v) => !v)}
+            title={`Proje oranı: ${project.width} × ${project.height}`}
+            aria-haspopup="menu"
+            aria-expanded={aspectOpen}
+            aria-label={`Proje oranı ${ratioLabel}`}
+          >
+            <span className="aspect-menu-cap">Oran</span>
+            <strong>{ratioLabel}</strong>
+            <ChevronDown size={12} />
+          </button>
+          {aspectOpen ? (
+            <div className="aspect-menu" role="menu" aria-label="Proje Oranı">
+              {ASPECTS.map((a) => {
+                const active = project.width === a.w && project.height === a.h
+                return (
+                  <button
+                    key={a.label}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={active}
+                    className={active ? 'active' : ''}
+                    onClick={() => {
+                      setProjectSettings({ width: a.w, height: a.h })
+                      setAspectOpen(false)
+                    }}
+                    title={`${a.w} × ${a.h}`}
+                  >
+                    <span className="aspect-menu-ratio">{a.label}</span>
+                    <span className="aspect-menu-px">
+                      {a.w} × {a.h}
+                    </span>
+                    {active ? <Check size={12} /> : null}
+                  </button>
+                )
+              })}
+            </div>
+          ) : null}
         </div>
+
         <button
           type="button"
           className="reframe-btn"
-          title="Akıllı 9:16 Auto-Reframe — yatay videoları özneyi takip ederek dikey kadraja çevirir"
+          title="Akıllı 9:16 Otomatik Yeniden Kare — yatay videoları özneyi takip ederek dikey kadraja çevirir"
           onClick={() => void useEditor.getState().autoReframeToVertical()}
         >
-          Auto 9:16
+          Otomatik 9:16
         </button>
       </div>
 
@@ -136,10 +209,13 @@ export function TopBar({ onExport, onHelp }: { onExport: () => void; onHelp: () 
             className={`win-menu-btn ${winOpen || drawer ? 'active' : ''}`}
             onClick={() => setWinOpen((v) => !v)}
             title="Paneller ve Pencere düzeni"
+            aria-haspopup="menu"
+            aria-expanded={winOpen}
+            aria-label="Paneller"
           >
-            <LayoutPanelLeft size={13} />
-            <span>Pencere</span>
-            <ChevronDown size={11} />
+            <LayoutPanelLeft size={14} />
+            <span className="win-menu-label">Pencere</span>
+            <ChevronDown size={11} className="win-menu-chev" />
           </button>
           {winOpen ? (
             <div className="win-menu" role="menu">
@@ -186,9 +262,10 @@ export function TopBar({ onExport, onHelp }: { onExport: () => void; onHelp: () 
           className={`ai-top-btn ${aiEnabled ? 'on' : ''}`}
           onClick={() => useAiBridgeUI.getState().setOpen(true)}
           title="AI Bağlantısı (Claude, Codex, Antigravity)"
+          aria-label="AI Bağlantısı"
         >
-          <Bot size={13} />
-          <span>AI</span>
+          <Bot size={14} />
+          <span className="ai-top-label">AI</span>
           {aiEnabled ? <i className="ai-top-dot" /> : null}
         </button>
         <IconButton label="Kısayollar" title="Kısayollar (?)" onClick={onHelp}>

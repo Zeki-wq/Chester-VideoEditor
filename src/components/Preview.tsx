@@ -8,6 +8,7 @@ import { AudioEngine } from '../lib/audio'
 import { clamp, formatTime } from '../lib/time'
 import { IconButton } from './ui'
 import { AudioMeter } from './AudioMeter'
+import { MasterVolume } from './MasterVolume'
 
 type SocialOverlay = 'none' | 'tiktok' | 'reels' | 'shorts'
 
@@ -541,6 +542,7 @@ export function Preview() {
         </div>
 
         <div className="transport-right">
+          <MasterVolume />
           <div className="preview-scale-group" role="group" aria-label="Önizleme Kalitesi" title="Önizleme Kalitesi">
             {PREVIEW_SCALES.map((opt) => (
               <button

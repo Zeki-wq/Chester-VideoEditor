@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Activity,
   ArrowLeftRight,
@@ -16,6 +17,7 @@ import {
   Magnet,
   Maximize,
   Mic,
+  MoreHorizontal,
   MousePointer2,
   MoveHorizontal,
   Music,
@@ -33,6 +35,7 @@ import {
   ZoomOut,
 } from 'lucide-react'
 import { useEditor } from '../store'
+import { useLiveHistory } from '../lib/useLiveHistory'
 import { projectDuration, type Asset, type Clip, type Track } from '../types'
 import { clamp, formatTime } from '../lib/time'
 import { cachedBuffer, ensureAudioBuffer } from '../lib/audio'
@@ -40,9 +43,42 @@ import { buildAsset } from '../lib/media'
 import { getCachedFilmstrip, requestFilmstrip } from '../lib/filmstrip'
 import { getLiveTime, onLiveTime } from '../lib/playbackBus'
 import { IconButton } from './ui'
+import { AudioMixer } from './AudioMixer'
 
-const ROW_H = 38
+const ROW_H = 36
+const RULER_H = 26
+const DEFAULT_TL_HEIGHT = 356
+const MIN_TL_HEIGHT = 220
+const TL_HEIGHT_KEY = 'chester.timelineHeight.v1'
 const peakCache = new Map<string, number[]>()
+
+function loadTimelineHeight(): number {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = Number(window.localStorage.getItem(TL_HEIGHT_KEY))
+      if (Number.isFinite(raw) && raw >= MIN_TL_HEIGHT) return Math.round(raw)
+    }
+  } catch {
+    // yoksay
+  }
+  return DEFAULT_TL_HEIGHT
+}
+
+function saveTimelineHeight(value: number): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(TL_HEIGHT_KEY, String(Math.round(value)))
+    }
+  } catch {
+    // yoksay
+  }
+}
+
+function gainToDb(gain: number): string {
+  if (!Number.isFinite(gain) || gain <= 0.005) return '-∞ dB'
+  const db = 20 * Math.log10(gain)
+  return `${db >= 0 ? '+' : ''}${db.toFixed(1)} dB`
+}
 
 function peaksFor(assetId: string): number[] | null {
   const cached = peakCache.get(assetId)
@@ -93,7 +129,7 @@ function ClipWaveform({ assetId }: { assetId: string }) {
   )
 }
 
-type DragMode = 'move' | 'trim-l' | 'trim-r'
+type DragMode = 'move' | 'trim-l' | 'trim-r' | 'fade-in' | 'fade-out'
 
 function trackTypeForClip(clip: Clip): Track['type'] {
   if (clip.type === 'text') return 'text'
@@ -181,9 +217,34 @@ const ClipBlock = memo(function ClipBlock({
     : clip.type === 'text'
       ? clip.text?.content || clip.name
       : clip.name
+  const hasClipAudio = clip.type === 'video' || clip.type === 'audio'
+  const clipVolume = clip.volume ?? 1
+  const showAudioBadge =
+    hasClipAudio && width > 44 && (clip.muted || Math.abs(clipVolume - 1) > 0.005) && !(fxCount > 0 && width < 84)
+  const fadeInW = hasClipAudio && clip.audioFadeIn > 0 ? Math.min(width * 0.5, clip.audioFadeIn * zoom) : 0
+  const fadeOutW = hasClipAudio && clip.audioFadeOut > 0 ? Math.min(width * 0.5, clip.audioFadeOut * zoom) : 0
+  const onFadeKey = (e: React.KeyboardEvent<HTMLSpanElement>, side: 'in' | 'out') => {
+    const maxFade = Math.min(5, Math.max(0, clip.duration))
+    const current = side === 'in' ? clip.audioFadeIn : clip.audioFadeOut
+    let next: number | null = null
+    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') next = clamp(current + 0.1, 0, maxFade)
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') next = clamp(current - 0.1, 0, maxFade)
+    else if (e.key === 'Home') next = 0
+    else if (e.key === 'End') next = maxFade
+    if (next === null) return
+    e.preventDefault()
+    e.stopPropagation()
+    next = Math.round(next * 10) / 10
+    if (next === current) return
+    const st = useEditor.getState()
+    st.pushHistory(true)
+    st.updateClip(clip.id, side === 'in' ? { audioFadeIn: next } : { audioFadeOut: next }, false)
+  }
   return (
     <div
-      className={`clip ${clip.type}${isAdjustment ? ' clip-adjustment' : ''} ${selected ? 'selected' : ''}`}
+      className={`clip ${clip.type}${isAdjustment ? ' clip-adjustment' : ''} ${selected ? 'selected' : ''} ${
+        clip.muted ? 'is-muted' : ''
+      }`}
       data-clip-id={clip.id}
       style={{ left: clip.start * zoom, width }}
       onPointerDown={(e) => onDown(e, clip, 'move')}
@@ -196,6 +257,42 @@ const ClipBlock = memo(function ClipBlock({
         <div className="clip-thumb" style={{ backgroundImage: `url(${thumb})` }} />
       ) : null}
       {clip.type === 'audio' && asset ? <ClipWaveform assetId={asset.id} /> : null}
+      {hasClipAudio ? (
+        <>
+          <span
+            className={`clip-fade in${fadeInW > 0 ? ' has-fade' : ''}`}
+            style={{ width: Math.max(8, fadeInW) }}
+            title={`Ses girişi: ${clip.audioFadeIn.toFixed(2)} sn — sürükleyerek ayarla`}
+            role="slider"
+            tabIndex={0}
+            aria-label={`${displayName} ses girişi (fade in)`}
+            aria-valuemin={0}
+            aria-valuemax={5}
+            aria-valuenow={Number(clip.audioFadeIn.toFixed(2))}
+            onKeyDown={(e) => onFadeKey(e, 'in')}
+            onPointerDown={(e) => {
+              e.stopPropagation()
+              onDown(e, clip, 'fade-in')
+            }}
+          />
+          <span
+            className={`clip-fade out${fadeOutW > 0 ? ' has-fade' : ''}`}
+            style={{ width: Math.max(8, fadeOutW) }}
+            title={`Ses çıkışı: ${clip.audioFadeOut.toFixed(2)} sn — sürükleyerek ayarla`}
+            role="slider"
+            tabIndex={0}
+            aria-label={`${displayName} ses çıkışı (fade out)`}
+            aria-valuemin={0}
+            aria-valuemax={5}
+            aria-valuenow={Number(clip.audioFadeOut.toFixed(2))}
+            onKeyDown={(e) => onFadeKey(e, 'out')}
+            onPointerDown={(e) => {
+              e.stopPropagation()
+              onDown(e, clip, 'fade-out')
+            }}
+          />
+        </>
+      ) : null}
       <div className="clip-label">
         {clip.type === 'text' ? (
           <Type size={11} />
@@ -208,6 +305,19 @@ const ClipBlock = memo(function ClipBlock({
         )}
         <span>{displayName}</span>
       </div>
+      {showAudioBadge ? (
+        <span
+          className={`clip-audio-badge ${clip.muted ? 'muted' : ''}`}
+          title={
+            clip.muted
+              ? 'Klip sessize alındı'
+              : `Klip sesi: ${Math.round(clipVolume * 100)}% (${gainToDb(clipVolume)})`
+          }
+        >
+          {clip.muted ? <VolumeX size={9} /> : <Volume2 size={9} />}
+          {!clip.muted ? `${Math.round(clipVolume * 100)}%` : null}
+        </span>
+      ) : null}
       {width > 76 ? <span className="clip-dur">{formatTime(clip.duration)}</span> : null}
       {!isAdjustment && (clip.filterId !== 'none' || fxCount > 0) ? (
         <span className="clip-badge">fx{fxCount ? ` ${fxCount}` : ''}</span>
@@ -236,77 +346,178 @@ const ClipBlock = memo(function ClipBlock({
 
 function TrackHead({ track }: { track: Track }) {
   const setTrack = useEditor((s) => s.setTrack)
+  const live = useLiveHistory()
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const btnRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const hasAudio = track.type !== 'text'
+  const gain = typeof track.gain === 'number' ? track.gain : 1
+  const dbLabel = gainToDb(gain)
+
+  useEffect(() => {
+    if (!menu) return
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as Node
+      if (menuRef.current?.contains(target) || btnRef.current?.contains(target)) return
+      setMenu(null)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenu(null)
+    }
+    window.addEventListener('pointerdown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [menu])
+
+  const toggleMenu = () => {
+    if (menu) {
+      setMenu(null)
+      return
+    }
+    const r = btnRef.current?.getBoundingClientRect()
+    if (!r) return
+    const menuW = 176
+    const menuH = 132
+    setMenu({
+      x: Math.min(r.left, window.innerWidth - menuW - 8),
+      y: Math.min(r.bottom + 2, window.innerHeight - menuH - 8),
+    })
+  }
+
+  const closeMenu = () => setMenu(null)
+
   return (
-    <div className={`track-head ${track.type}`} style={{ height: ROW_H }}>
-      <span className="track-name">{track.name}</span>
-      <div className="track-actions">
-        {track.type !== 'text' ? (
-          <>
-            <button
-              type="button"
-              className={`track-solo-btn ${track.solo ? 'on' : ''}`}
-              title={track.solo ? 'Solo kapalı' : 'Solo (yalnız bu kanal)'}
-              onClick={() => setTrack(track.id, { solo: !track.solo })}
-            >
-              S
-            </button>
-            {track.type === 'audio' ? (
-              <button
-                type="button"
-                className={`track-duck-btn ${track.ducking ? 'on' : ''}`}
-                title="Auto-Duck (konuşma varken bu kanalı otomatik kıs)"
-                onClick={() => setTrack(track.id, { ducking: !track.ducking })}
-              >
-                D
-              </button>
-            ) : null}
-            <input
-              type="range"
-              className="track-gain-slider"
-              min={0}
-              max={1.5}
-              step={0.05}
-              value={track.gain ?? 1}
-              title={`Kanal sesi: ${Math.round((track.gain ?? 1) * 100)}%`}
-              onChange={(e) => setTrack(track.id, { gain: parseFloat(e.target.value) })}
-            />
-            <button
-              type="button"
-              className={track.muted ? 'on' : ''}
-              title={track.muted ? 'Sesi aç' : 'Sesi kapat'}
-              onClick={() => setTrack(track.id, { muted: !track.muted })}
-            >
-              {track.muted ? <VolumeX size={12} /> : <Volume2 size={12} />}
-            </button>
-          </>
-        ) : null}
-        {track.type !== 'audio' ? (
+    <div
+      className={`track-head ${track.type} ${track.muted ? 'is-muted' : ''} ${track.solo ? 'is-solo' : ''} ${
+        track.hidden ? 'is-hidden' : ''
+      } ${track.locked ? 'is-locked' : ''} ${track.ducking ? 'is-ducking' : ''}`}
+      style={{ height: ROW_H }}
+    >
+      <span className={`track-dot ${track.type}`} aria-hidden />
+      <span className="track-name" title={track.name}>
+        {track.name}
+      </span>
+      {hasAudio ? (
+        <div className="track-audio" role="group" aria-label={`${track.name} ses kontrolleri`}>
           <button
             type="button"
-            className={track.hidden ? 'on' : ''}
-            title={track.hidden ? 'Göster' : 'Gizle'}
-            onClick={() => setTrack(track.id, { hidden: !track.hidden })}
+            className={`track-btn mute ${track.muted ? 'on warn' : ''}`}
+            aria-pressed={track.muted}
+            aria-label={`${track.name} sessize al`}
+            title={track.muted ? 'Sessize almayı kapat (M)' : 'Sessize al (Mute)'}
+            onClick={() => setTrack(track.id, { muted: !track.muted })}
           >
-            {track.hidden ? <EyeOff size={12} /> : <Eye size={12} />}
+            {track.muted ? <VolumeX size={12} /> : <Volume2 size={12} />}
           </button>
-        ) : null}
-        <button
-          type="button"
-          className={track.locked ? 'on lock' : ''}
-          title={track.locked ? 'Kilidi aç' : 'Kilitle'}
-          onClick={() => setTrack(track.id, { locked: !track.locked })}
-        >
-          {track.locked ? <Lock size={11} /> : <Unlock size={11} />}
-        </button>
-        <button
-          type="button"
-          className="track-remove"
-          title="Kanalı kaldır"
-          onClick={() => useEditor.getState().removeTrack(track.id)}
-        >
-          <Trash2 size={11} />
-        </button>
-      </div>
+          <button
+            type="button"
+            className={`track-btn solo ${track.solo ? 'on accent' : ''}`}
+            aria-pressed={track.solo}
+            aria-label={`${track.name} solo`}
+            title={track.solo ? 'Solo kapat' : 'Solo — yalnız bu kanalı dinle'}
+            onClick={() => setTrack(track.id, { solo: !track.solo })}
+          >
+            S
+          </button>
+          {track.type === 'audio' ? (
+            <button
+              type="button"
+              className={`track-btn duck ${track.ducking ? 'on ok' : ''}`}
+              aria-pressed={track.ducking}
+              aria-label={`${track.name} auto-duck`}
+              title="Auto-Duck (konuşma varken bu kanalı otomatik kıs)"
+              onClick={() => setTrack(track.id, { ducking: !track.ducking })}
+            >
+              D
+            </button>
+          ) : null}
+          <input
+            type="range"
+            className="track-gain-slider"
+            min={0}
+            max={2}
+            step={0.02}
+            value={gain}
+            aria-label={`${track.name} kanal kazancı`}
+            title={`Kanal sesi: ${dbLabel} (çift tık: 0 dB)`}
+            onChange={(e) => {
+              live.begin()
+              setTrack(track.id, { gain: parseFloat(e.target.value) }, false)
+            }}
+            onKeyUp={live.end}
+            onBlur={live.end}
+            onDoubleClick={() => setTrack(track.id, { gain: 1 })}
+          />
+          <span className="track-db" title={`Kanal kazancı: ${dbLabel}`}>
+            {dbLabel}
+          </span>
+        </div>
+      ) : null}
+      <button
+        type="button"
+        ref={btnRef}
+        className={`track-more-btn ${menu ? 'on' : ''} ${track.locked || track.hidden ? 'has-state' : ''}`}
+        aria-label={`${track.name} kanal işlemleri`}
+        aria-haspopup="menu"
+        aria-expanded={!!menu}
+        title="Kanal işlemleri (gizle, kilitle, kaldır)"
+        onClick={toggleMenu}
+      >
+        <MoreHorizontal size={14} />
+      </button>
+      {menu
+        ? createPortal(
+            <div
+              className="track-menu"
+              ref={menuRef}
+              role="menu"
+              style={{ left: menu.x, top: menu.y }}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              {track.type !== 'audio' ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setTrack(track.id, { hidden: !track.hidden })
+                    closeMenu()
+                  }}
+                >
+                  {track.hidden ? <Eye size={13} /> : <EyeOff size={13} />}
+                  <span>{track.hidden ? 'Kanalı göster' : 'Kanalı gizle'}</span>
+                </button>
+              ) : null}
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setTrack(track.id, { locked: !track.locked })
+                  closeMenu()
+                }}
+              >
+                {track.locked ? <Unlock size={13} /> : <Lock size={13} />}
+                <span>{track.locked ? 'Kilidi aç' : 'Kilitle'}</span>
+              </button>
+              <div className="track-menu-sep" />
+              <button
+                type="button"
+                role="menuitem"
+                className="danger"
+                onClick={() => {
+                  closeMenu()
+                  useEditor.getState().removeTrack(track.id)
+                }}
+              >
+                <Trash2 size={13} />
+                <span>Kanalı kaldır</span>
+              </button>
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   )
 }
@@ -324,10 +535,33 @@ export function Timeline() {
   const [menu, setMenu] = useState<{ x: number; y: number; clipId: string } | null>(null)
   const [editingSeqId, setEditingSeqId] = useState<string | null>(null)
   const [editingSeqName, setEditingSeqName] = useState('')
+  const [tlHeight, setTlHeight] = useState<number>(() => loadTimelineHeight())
+  const [resizingTl, setResizingTl] = useState(false)
+  const drawer = useEditor((s) => s.drawer)
+  const setDrawer = useEditor((s) => s.setDrawer)
+  const mixerOpen = drawer === 'mixer'
   const scrollRef = useRef<HTMLDivElement>(null)
+  const headsViewportRef = useRef<HTMLDivElement>(null)
   const playheadRef = useRef<HTMLDivElement>(null)
   const playheadTimeRef = useRef<HTMLSpanElement>(null)
   const [viewSpan, setViewSpan] = useState<{ left: number; right: number }>({ left: 0, right: 2400 })
+  const viewSwitchRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const onViewSwitchKey = (e: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let next = index
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (index + 1) % 2
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (index - 1 + 2) % 2
+    else if (e.key === 'Home') next = 0
+    else if (e.key === 'End') next = 1
+    else return
+    e.preventDefault()
+    e.stopPropagation()
+    if (next === 0) {
+      if (useEditor.getState().drawer === 'mixer') setDrawer(null)
+    } else if (useEditor.getState().drawer !== 'mixer') {
+      setDrawer('mixer')
+    }
+    viewSwitchRefs.current[next]?.focus()
+  }
 
   useEffect(() => {
     const el = scrollRef.current
@@ -340,6 +574,11 @@ export function Timeline() {
       setViewSpan((prev) =>
         Math.abs(prev.left - left) < 40 && Math.abs(prev.right - right) < 40 ? prev : { left, right },
       )
+      const hv = headsViewportRef.current
+      if (hv) {
+        const nextTop = el.scrollTop
+        if (Math.abs(hv.scrollTop - nextTop) > 0.5) hv.scrollTop = nextTop
+      }
     }
     const onScrollOrResize = () => {
       if (!raf) raf = requestAnimationFrame(sync)
@@ -353,7 +592,37 @@ export function Timeline() {
       el.removeEventListener('scroll', onScrollOrResize)
       ro?.disconnect()
     }
-  }, [])
+  }, [mixerOpen])
+
+  const startTimelineResize = (e: React.PointerEvent) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    e.stopPropagation()
+    const startY = e.clientY
+    const startH = tlHeight
+    const maxH = () => Math.max(MIN_TL_HEIGHT, Math.round(window.innerHeight * 0.62))
+    let lastHeight = startH
+    setResizingTl(true)
+    document.body.classList.add('is-resizing-tl')
+    const onMove = (ev: PointerEvent) => {
+      lastHeight = Math.round(clamp(startH + (startY - ev.clientY), MIN_TL_HEIGHT, maxH()))
+      setTlHeight(lastHeight)
+    }
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      document.body.classList.remove('is-resizing-tl')
+      setResizingTl(false)
+      saveTimelineHeight(lastHeight)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }
+
+  const resetTimelineHeight = () => {
+    setTlHeight(DEFAULT_TL_HEIGHT)
+    saveTimelineHeight(DEFAULT_TL_HEIGHT)
+  }
 
   useEffect(() => {
     if (!menu) return
@@ -514,7 +783,7 @@ export function Timeline() {
       unsubStore()
       unsubLive()
     }
-  }, [])
+  }, [mixerOpen])
 
   useEffect(() => {
     const el = scrollRef.current
@@ -530,14 +799,20 @@ export function Timeline() {
         requestAnimationFrame(() => {
           el.scrollLeft = Math.max(0, time * next - (e.clientX - rect.left))
         })
+        return
+      }
+      e.preventDefault()
+      const canScrollY = el.scrollHeight > el.clientHeight + 1
+      if (canScrollY && Math.abs(e.deltaY) >= Math.abs(e.deltaX) && !e.shiftKey) {
+        el.scrollTop += e.deltaY
+        el.scrollLeft += e.deltaX
       } else {
-        e.preventDefault()
         el.scrollLeft += e.deltaY + e.deltaX
       }
     }
     el.addEventListener('wheel', handler, { passive: false })
     return () => el.removeEventListener('wheel', handler)
-  }, [])
+  }, [mixerOpen])
 
   const beginDrag = useCallback((e: React.PointerEvent, clip: Clip, mode: DragMode) => {
     if (e.button !== 0) return
@@ -545,7 +820,7 @@ export function Timeline() {
     const st = useEditor.getState()
     st.setPlaying(false)
 
-    if (st.tool === 'razor') {
+    if (st.tool === 'razor' && mode !== 'fade-in' && mode !== 'fade-out') {
       const target = e.target as HTMLElement
       const clipEl = (target.closest('.clip') as HTMLElement | null) ?? (e.currentTarget as HTMLElement)
       const rect = clipEl.getBoundingClientRect()
@@ -605,6 +880,20 @@ export function Timeline() {
       const state = useEditor.getState()
       const dx = (ev.clientX - startX) / zoomNow
       const threshold = 9 / zoomNow
+
+      if (mode === 'fade-in' || mode === 'fade-out') {
+        setSnapLine(null)
+        const maxFade = Math.min(5, Math.max(0, clip.duration))
+        const base = mode === 'fade-in' ? clip.audioFadeIn : clip.audioFadeOut
+        const delta = mode === 'fade-in' ? dx : -dx
+        const next = Math.round(clamp(base + delta, 0, maxFade) * 100) / 100
+        state.updateClip(
+          clip.id,
+          mode === 'fade-in' ? { audioFadeIn: next } : { audioFadeOut: next },
+          false,
+        )
+        return
+      }
 
       if (mode === 'move' && activeTool === 'slip' && (clip.type === 'video' || clip.type === 'audio')) {
         setSnapLine(null)
@@ -839,8 +1128,20 @@ export function Timeline() {
   return (
     <div
       data-panel="timeline"
-      className={`timeline ${tool === 'razor' ? 'razor-mode' : ''} ${tool === 'slip' ? 'slip-mode' : ''}`}
+      className={`timeline ${tool === 'razor' ? 'razor-mode' : ''} ${tool === 'slip' ? 'slip-mode' : ''} ${
+        resizingTl ? 'is-resizing' : ''
+      } ${mixerOpen ? 'is-mixer' : ''}`}
+      style={{ height: tlHeight }}
     >
+      <div
+        className="tl-resize-handle"
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Zaman çizelgesi yüksekliğini ayarla"
+        title="Yüksekliği ayarlamak için sürükle · çift tık: varsayılana dön"
+        onPointerDown={startTimelineResize}
+        onDoubleClick={resetTimelineHeight}
+      />
       <div className="seq-bar">
         <div className="seq-tabs">
           {sequences.map((seq) => {
@@ -909,15 +1210,54 @@ export function Timeline() {
             )
           })}
         </div>
-        <button
-          type="button"
-          className="seq-add-btn"
-          onClick={() => useEditor.getState().addSequence()}
-          title="Yeni sekans oluştur"
-        >
-          <Plus size={12} /> Yeni Sekans
-        </button>
+        <div className="seq-bar-right">
+          <button
+            type="button"
+            className="seq-add-btn"
+            onClick={() => useEditor.getState().addSequence()}
+            title="Yeni sekans oluştur"
+          >
+            <Plus size={12} /> Yeni Sekans
+          </button>
+          <div className="tl-view-switch" role="tablist" aria-label="Zaman çizelgesi görünümü">
+            <button
+              ref={(el) => {
+                viewSwitchRefs.current[0] = el
+              }}
+              type="button"
+              role="tab"
+              aria-selected={!mixerOpen}
+              tabIndex={!mixerOpen ? 0 : -1}
+              className={!mixerOpen ? 'active' : ''}
+              onKeyDown={(e) => onViewSwitchKey(e, 0)}
+              onClick={() => {
+                if (mixerOpen) setDrawer(null)
+              }}
+              title="Zaman Çizelgesi (Shift+6 ile Mikser)"
+            >
+              Zaman Çizelgesi
+            </button>
+            <button
+              ref={(el) => {
+                viewSwitchRefs.current[1] = el
+              }}
+              type="button"
+              role="tab"
+              aria-selected={mixerOpen}
+              tabIndex={mixerOpen ? 0 : -1}
+              className={mixerOpen ? 'active' : ''}
+              onKeyDown={(e) => onViewSwitchKey(e, 1)}
+              onClick={() => {
+                if (!mixerOpen) setDrawer('mixer')
+              }}
+              title="Ses Mikseri (Shift+6)"
+            >
+              Mikser
+            </button>
+          </div>
+        </div>
       </div>
+      {!mixerOpen ? (
       <div className="tl-toolbar">
         <div className="tl-tools">
           <div className="tool-switch">
@@ -1180,13 +1520,30 @@ export function Timeline() {
           </IconButton>
         </div>
       </div>
+      ) : null}
 
+      {mixerOpen ? (
+        <div className="mixer-view" role="tabpanel" aria-label="Ses Mikseri">
+          <AudioMixer />
+        </div>
+      ) : (
       <div className="tl-body">
-        <div className="tl-headers">
+        <div
+          className="tl-headers"
+          onWheel={(e) => {
+            const el = scrollRef.current
+            if (!el) return
+            const canY = el.scrollHeight > el.clientHeight + 1
+            if (canY && Math.abs(e.deltaY) >= Math.abs(e.deltaX) && !e.shiftKey) el.scrollTop += e.deltaY
+            else el.scrollLeft += e.deltaY + e.deltaX
+          }}
+        >
           <div className="tl-corner" />
-          {project.tracks.map((t) => (
-            <TrackHead key={t.id} track={t} />
-          ))}
+          <div className="tl-heads-viewport" ref={headsViewportRef}>
+            {project.tracks.map((t) => (
+              <TrackHead key={t.id} track={t} />
+            ))}
+          </div>
         </div>
 
         <div className="tl-scroll" ref={scrollRef}>
@@ -1298,6 +1655,7 @@ export function Timeline() {
           </div>
         </div>
       </div>
+      )}
 
       {menu ? (
         <div

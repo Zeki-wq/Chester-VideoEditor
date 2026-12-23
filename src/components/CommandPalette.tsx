@@ -128,7 +128,7 @@ export function CommandPalette({
       },
       {
         id: 'reframe-916',
-        label: 'Auto 9:16 Dikey Kadraja Çevir',
+        label: 'Otomatik 9:16 Dikey Kadraja Çevir',
         category: 'Sosyal Medya',
         keywords: '9:16 tiktok reels shorts dikey reframe',
         run: () => void st().autoReframeToVertical(),

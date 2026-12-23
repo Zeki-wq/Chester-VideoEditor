@@ -87,12 +87,12 @@ export interface ThemeMeta {
 }
 
 export const APP_THEMES: ThemeMeta[] = [
-  { id: 'studio', label: 'Stüdyo Kehribar', desc: 'DaVinci / Kodak kurgu odası', bg: '#131519', panel: '#1a1d23', accent: '#f0ae44' },
-  { id: 'cyan', label: 'Obsidyen & Buz Mavisi', desc: 'Premiere / soğuk modern kontrast', bg: '#0e1014', panel: '#14171d', accent: '#38bdf8' },
-  { id: 'crimson', label: 'Kızıl Sinema (RED)', desc: 'Sinema kamerası REC monitörü', bg: '#100f11', panel: '#161518', accent: '#e5484d' },
-  { id: 'emerald', label: 'OLED Zümrüt', desc: 'Yayın kontrol odası · OLED siyahı', bg: '#090b0c', panel: '#101315', accent: '#22c55e' },
-  { id: 'dark', label: 'Gece Karbon', desc: 'Ekstra koyu karbon · kehribar', bg: '#0e0f12', panel: '#16181e', accent: '#f0ae44' },
-  { id: 'light', label: 'Aydınlık Stüdyo', desc: 'Gündüz çalışması için açık tema', bg: '#eef1f5', panel: '#f7f9fc', accent: '#d98218' },
+  { id: 'studio', label: 'Stüdyo Kehribar', desc: 'DaVinci / Kodak kurgu odası', bg: '#131416', panel: '#1b1d21', accent: '#c9975b' },
+  { id: 'cyan', label: 'Obsidyen & Buz Mavisi', desc: 'Premiere / soğuk modern kontrast', bg: '#0e1114', panel: '#161b20', accent: '#5f9fbd' },
+  { id: 'crimson', label: 'Kızıl Sinema (RED)', desc: 'Sinema kamerası REC monitörü', bg: '#131112', panel: '#1c181a', accent: '#be6b6f' },
+  { id: 'emerald', label: 'OLED Zümrüt', desc: 'Yayın kontrol odası · OLED siyahı', bg: '#0e1211', panel: '#161c1a', accent: '#629d82' },
+  { id: 'dark', label: 'Gece Karbon', desc: 'Ekstra koyu karbon · kehribar', bg: '#0c0d0f', panel: '#141518', accent: '#b89b72' },
+  { id: 'light', label: 'Aydınlık Stüdyo', desc: 'Gündüz çalışması için açık tema', bg: '#e9e7e3', panel: '#f6f4f1', accent: '#a5703a' },
 ]
 
 export type HoverPreview =
@@ -787,10 +787,10 @@ interface EditorState {
   saveClipAsPreset: (clipId: string, name: string) => void
   applyCustomPreset: (preset: CustomChainPreset) => void
   deleteCustomPreset: (id: string) => void
-  setTrack: (id: string, patch: Partial<Track>) => void
+  setTrack: (id: string, patch: Partial<Track>, record?: boolean) => void
   addTrack: (type: TrackType) => void
   removeTrack: (id: string) => void
-  setProjectSettings: (patch: Partial<Project>) => void
+  setProjectSettings: (patch: Partial<Project>, record?: boolean) => void
   autoReframeToVertical: () => Promise<void>
   resetProject: () => void
 
@@ -2653,13 +2653,15 @@ export const useEditor = create<EditorState>((set, get) => ({
     get().notify('Preset silindi')
   },
 
-  setTrack: (id, patch) =>
+  setTrack: (id, patch, record = true) => {
+    if (record) get().pushHistory(true)
     set((s) => ({
       project: {
         ...s.project,
         tracks: s.project.tracks.map((t) => (t.id === id ? { ...t, ...patch } : t)),
       },
-    })),
+    }))
+  },
 
   addTrack: (type) => {
     const s = get()
@@ -2708,8 +2710,8 @@ export const useEditor = create<EditorState>((set, get) => ({
     get().notify(`${track.name} kaldırıldı`)
   },
 
-  setProjectSettings: (patch) => {
-    get().pushHistory(true)
+  setProjectSettings: (patch, record = true) => {
+    if (record) get().pushHistory(true)
     set((s) => ({ project: { ...s.project, ...patch } }))
   },
 
@@ -2719,7 +2721,7 @@ export const useEditor = create<EditorState>((set, get) => ({
     const targetH = 1920
     const assetMap = new Map(s.assets.map((a) => [a.id, a]))
     get().pushHistory(true)
-    get().notify('9:16 Auto-Reframe analiz ediliyor...')
+    get().notify('Otomatik 9:16 analiz ediliyor...')
 
     const updatedClips = await Promise.all(
       s.project.clips.map(async (clip) => {
@@ -2763,7 +2765,7 @@ export const useEditor = create<EditorState>((set, get) => ({
         clips: updatedClips,
       },
     }))
-    get().notify('9:16 Auto-Reframe uygulandı')
+    get().notify('Otomatik 9:16 uygulandı')
   },
 
   resetProject: () => {

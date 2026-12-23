@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ChevronDown,
   ChevronUp,
@@ -16,6 +16,7 @@ import {
   Wand2,
 } from 'lucide-react'
 import { useEditor } from '../store'
+import { useLiveHistory } from '../lib/useLiveHistory'
 import {
   DEFAULT_AUDIO_FX,
   DEFAULT_COLOR_CURVES,
@@ -39,7 +40,17 @@ import { SPEED_RAMP_PRESETS, type SpeedPoint } from '../lib/speedRamp'
 import { evaluateKeyframes, type KeyframeProperty } from '../lib/keyframes'
 import { TRANSITIONS } from '../lib/transitions'
 import { loadBrandKit, saveBrandKit, type BrandKit } from '../lib/brandKit'
-import { Button, ColorField, IconButton, NumberField, Section, Segmented, Slider, Toggle } from './ui'
+import {
+  Button,
+  ColorField,
+  IconButton,
+  NumberField,
+  Section,
+  SectionTabsContext,
+  Segmented,
+  Slider,
+  Toggle,
+} from './ui'
 import { EasingSelector } from './keyframe/EasingSelector'
 import { GraphEditor } from './keyframe/GraphEditor'
 import { ColorScope } from './ColorScope'
@@ -49,6 +60,70 @@ const TRANSITION_GROUPS = TRANSITIONS.reduce<Record<string, typeof TRANSITIONS>>
   ;(acc[t.category] ||= []).push(t)
   return acc
 }, {})
+
+type ClipTab = 'basic' | 'visual' | 'color' | 'fx' | 'audio' | 'finish'
+
+const CLIP_TAB_META: Array<{ id: ClipTab; label: string }> = [
+  { id: 'basic', label: 'Temel' },
+  { id: 'visual', label: 'Görsel' },
+  { id: 'color', label: 'Renk' },
+  { id: 'fx', label: 'Efekt' },
+  { id: 'audio', label: 'Ses' },
+  { id: 'finish', label: 'Geçiş/Yazı' },
+]
+
+function defaultClipTab(clip: Clip): ClipTab {
+  if (clip.type === 'audio') return 'audio'
+  if (clip.type === 'text') return 'finish'
+  return 'basic'
+}
+
+function InspectorTabBar({
+  tabs,
+  active,
+  onChange,
+}: {
+  tabs: Array<{ id: string; label: string }>
+  active: string
+  onChange: (id: string) => void
+}) {
+  const refs = useRef<Array<HTMLButtonElement | null>>([])
+  const onKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let next = index
+    if (e.key === 'ArrowRight') next = (index + 1) % tabs.length
+    else if (e.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length
+    else if (e.key === 'Home') next = 0
+    else if (e.key === 'End') next = tabs.length - 1
+    else return
+    e.preventDefault()
+    e.stopPropagation()
+    const target = tabs[next]
+    if (!target) return
+    onChange(target.id)
+    refs.current[next]?.focus()
+  }
+  return (
+    <div className="inspector-tabs" role="tablist" aria-label="Inspector sekmeleri" aria-orientation="horizontal">
+      {tabs.map((t, index) => (
+        <button
+          key={t.id}
+          ref={(el) => {
+            refs.current[index] = el
+          }}
+          type="button"
+          role="tab"
+          aria-selected={active === t.id}
+          tabIndex={active === t.id ? 0 : -1}
+          className={active === t.id ? 'active' : ''}
+          onClick={() => onChange(t.id)}
+          onKeyDown={(e) => onKeyDown(e, index)}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
+  )
+}
 
 const TRANSITION_KINDS = new Set<TransitionKind>(TRANSITIONS.map((t) => t.kind))
 
@@ -250,6 +325,20 @@ function ClipInspector({ clip }: { clip: Clip }) {
     const selectedClip = project.clips.find((candidate) => candidate.id === id)
     return selectedClip && (selectedClip.type === 'video' || selectedClip.type === 'image' || selectedClip.type === 'adjustment')
   })
+  const live = useLiveHistory()
+
+  const [tab, setTab] = useState<ClipTab>(() => defaultClipTab(clip))
+  useEffect(() => {
+    setTab(defaultClipTab(clip))
+  }, [clip.id])
+  const clipTabList: ClipTab[] = ['basic']
+  if (clip.type === 'video' || clip.type === 'image' || (isPro && clip.type !== 'audio')) clipTabList.push('visual')
+  if (clip.type === 'video' || clip.type === 'image' || clip.type === 'adjustment') clipTabList.push('color')
+  if (clip.type !== 'audio') clipTabList.push('fx')
+  if (hasAudio) clipTabList.push('audio')
+  clipTabList.push('finish')
+  const visibleClipTabs = CLIP_TAB_META.filter((t) => clipTabList.includes(t.id))
+  const activeClipTab: ClipTab = clipTabList.includes(tab) ? tab : defaultClipTab(clip)
 
   const maxDuration =
     asset && (clip.type === 'video' || clip.type === 'audio')
@@ -279,7 +368,13 @@ function ClipInspector({ clip }: { clip: Clip }) {
         </IconButton>
       </div>
 
-      <Section title="Zamanlama">
+      <InspectorTabBar
+        tabs={visibleClipTabs}
+        active={activeClipTab}
+        onChange={(id) => setTab(id as ClipTab)}
+      />
+      <SectionTabsContext.Provider value={activeClipTab}>
+      <Section title="Zamanlama" tab="basic">
         <div className="field-row">
           <NumberField
             label="Başlangıç"
@@ -328,7 +423,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
       </Section>
 
       {isPro && (clip.type === 'video' || clip.type === 'audio') ? (
-        <Section title="Hız Eğrisi" right={<Gauge size={14} />}>
+        <Section title="Hız Eğrisi" right={<Gauge size={14} />} tab="basic">
           <div className="speed-chips">
             <button
               type="button"
@@ -358,7 +453,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
       ) : null}
 
       {isAdjustment ? (
-        <Section title="Ayar Katmanı">
+        <Section title="Ayar Katmanı" tab="basic">
           <Slider
             label="Opaklık"
             value={clip.opacity}
@@ -386,7 +481,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
       ) : null}
 
       {isVisual ? (
-        <Section title="Dönüşüm">
+        <Section title="Dönüşüm" tab="basic">
           <Slider
             label="Yatay konum"
             value={clip.x}
@@ -544,7 +639,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
 
       {isVisual ? (
         <Section
-          title="Keyframe Animasyonu"
+          title="Keyframe Animasyonu" tab="basic"
           right={
             <div className="kf-head-actions">
               {isPro ? (
@@ -605,7 +700,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
       ) : null}
 
       {isPro && (isVisual || isAdjustment) ? (
-        <Section title="Maske" right={<Crop size={14} />}>
+        <Section title="Maske" tab="visual" right={<Crop size={14} />}>
           <label className="select-field">
             <span>Şekil</span>
             <select
@@ -695,7 +790,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
       ) : null}
 
       {clip.type !== 'text' && clip.type !== 'audio' ? (
-        <Section title="Renk Ayarları">
+        <Section title="Renk Ayarları" tab="color">
           <Slider
             label="Parlaklık"
             value={clip.adjust.brightness}
@@ -847,7 +942,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
 
       {(clip.type === 'video' || clip.type === 'image' || clip.type === 'adjustment') ? (
         <Section
-          title="Renk Tekerlekleri (Lumetri)"
+          title="Renk Tekerlekleri (Lumetri)" tab="color"
           right={
             <IconButton
               label="Renk tekerleklerini sıfırla"
@@ -920,7 +1015,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
       ) : null}
 
       {isPro && clip.type !== 'text' && clip.type !== 'audio' ? (
-        <Section title="3D LUT" right={<Wand2 size={14} />}>
+        <Section title="3D LUT" tab="color" right={<Wand2 size={14} />}>
           <label className="select-field">
             <span>LUT dosyası</span>
             <select
@@ -956,7 +1051,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
 
       {clip.type !== 'audio' ? (
         <Section
-          title="Efektler"
+          title="Efektler" tab="fx"
           right={
             <IconButton label="Efekt ekle" onClick={() => useEditor.getState().setLeftTab('effects')}>
               <Plus size={14} />
@@ -1106,7 +1201,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
 
       {clip.type === 'video' || clip.type === 'image' ? (
         <Section
-          title="Yeşil Perde / Chroma"
+          title="Yeşil Perde / Chroma" tab="visual"
           right={<SlidersHorizontal size={14} />}
         >
           <Toggle
@@ -1154,7 +1249,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
         </Section>
       ) : null}
 
-      <Section title="Geçiş">
+      <Section title="Geçiş" tab="finish">
         <label className="select-field">
           <span>Giriş geçişi</span>
           <select
@@ -1234,7 +1329,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
 
       {hasAudio ? (
         <Section
-          title="Ses"
+          title="Ses" tab="audio"
           right={
             <IconButton
               label="Sessiz"
@@ -1246,6 +1341,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
           }
         >
           <Slider
+            className="clip-volume-slider"
             label="Ses seviyesi"
             value={clip.volume}
             min={0}
@@ -1335,7 +1431,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
       ) : null}
 
       {isPro && hasAudio ? (
-        <Section title="Pro Ses (EQ & Kompresör)" right={<SlidersHorizontal size={14} />}>
+        <Section title="Pro Ses Stüdyosu (Pro FX · EQ & Kompresör)" right={<SlidersHorizontal size={14} />} tab="audio" className="pro-studio-card">
           <Toggle
             label="Pro Ses FX açık"
             checked={audioFx.enabled}
@@ -1463,7 +1559,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
       ) : null}
 
       {clip.type === 'video' || clip.type === 'image' ? (
-        <Section title="Hızlı Kurgu & Sansür" right={<Sparkles size={14} />}>
+        <Section title="Hızlı Kurgu & Sansür" tab="fx" right={<Sparkles size={14} />}>
           {clip.type === 'video' ? (
             <div className="audio-presets">
               <button type="button" onClick={() => useEditor.getState().detachAudio(clip.id)}>
@@ -1559,7 +1655,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
       ) : null}
 
       {clip.type === 'text' && text ? (
-        <Section title="Yazı" right={<Sparkles size={14} />}>
+        <Section title="Yazı" tab="finish" right={<Sparkles size={14} />}>
           <textarea
             className="text-input"
             value={text.content}
@@ -1776,6 +1872,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
           />
         </Section>
       ) : null}
+      </SectionTabsContext.Provider>
       {!isPro ? (
         <div className="express-pro-hint">
           <span>Express Modu aktif (sade görünüm)</span>
@@ -1788,7 +1885,17 @@ function ClipInspector({ clip }: { clip: Clip }) {
   )
 }
 
+type ProjectTab = 'view' | 'tracks' | 'brand' | 'library'
+
+const PROJECT_TABS: Array<{ id: ProjectTab; label: string }> = [
+  { id: 'view', label: 'Görünüm' },
+  { id: 'tracks', label: 'Kanallar' },
+  { id: 'brand', label: 'Marka' },
+  { id: 'library', label: 'Kütüphane' },
+]
+
 function ProjectInspector() {
+  const [tab, setTab] = useState<ProjectTab>('view')
   const project = useEditor((s) => s.project)
   const assets = useEditor((s) => s.assets)
   const setProjectSettings = useEditor((s) => s.setProjectSettings)
@@ -1813,7 +1920,13 @@ function ProjectInspector() {
         </div>
       </div>
 
-      <Section title="Görünüm">
+      <InspectorTabBar
+        tabs={PROJECT_TABS}
+        active={tab}
+        onChange={(id) => setTab(id as ProjectTab)}
+      />
+      <SectionTabsContext.Provider value={tab}>
+      <Section title="Görünüm" tab="view">
         <div className="aspect-grid">
           {presets.map((p) => (
             <button
@@ -1869,7 +1982,7 @@ function ProjectInspector() {
         />
       </Section>
 
-      <Section title="Filigran (Logo / Yazı)" right={<Sparkles size={14} />}>
+      <Section title="Filigran (Logo / Yazı)" tab="view" right={<Sparkles size={14} />}>
         {(() => {
           const wm: WatermarkConfig = project.watermark ?? DEFAULT_WATERMARK
           const updateWm = (patch: Partial<WatermarkConfig>) => {
@@ -2000,7 +2113,7 @@ function ProjectInspector() {
         })()}
       </Section>
 
-      <Section title="Kanallar">
+      <Section title="Kanallar" tab="tracks">
         <div className="stat-row">
           <span>Video</span>
           <strong>{project.tracks.filter((t) => t.type === 'video').length}</strong>
@@ -2026,7 +2139,7 @@ function ProjectInspector() {
         </div>
       </Section>
 
-      <Section title="Ses">
+      <Section title="Ses" tab="tracks">
         <Slider
           label="Ana ses"
           value={project.masterVolume}
@@ -2038,11 +2151,11 @@ function ProjectInspector() {
         />
       </Section>
 
-      <Section title="Marka Kiti (Brand Kit)" right={<Sparkles size={14} />}>
+      <Section title="Marka Kiti (Brand Kit)" tab="brand" right={<Sparkles size={14} />}>
         <BrandKitSection />
       </Section>
 
-      <Section title="Kütüphane">
+      <Section title="Kütüphane" tab="library">
         <div className="stat-row">
           <span>Medya</span>
           <strong>{assets.length}</strong>
@@ -2064,6 +2177,7 @@ function ProjectInspector() {
           Projeyi Paketle (Taşınabilir Klasör)
         </Button>
       </Section>
+      </SectionTabsContext.Provider>
 
       <Button
         variant="danger"

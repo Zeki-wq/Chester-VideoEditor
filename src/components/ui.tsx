@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, type ReactNode } from 'react'
 
 export function IconButton({
   children,
@@ -72,6 +72,7 @@ export function Slider({
   onChange,
   format,
   disabled,
+  className = '',
 }: {
   label: string
   value: number
@@ -81,9 +82,10 @@ export function Slider({
   onChange: (v: number) => void
   format?: (v: number) => string
   disabled?: boolean
+  className?: string
 }) {
   return (
-    <div className={`slider ${disabled ? 'disabled' : ''}`}>
+    <div className={`slider ${className} ${disabled ? 'disabled' : ''}`}>
       <div className="slider-top">
         <span className="slider-label">{label}</span>
         <span className="slider-value">{format ? format(value) : value.toFixed(2)}</span>
@@ -203,17 +205,26 @@ export function Select({
   )
 }
 
+/** Inspector sekmeleri: hangi sekme aktifse yalnız o sekmeye ait Section'lar render edilir. */
+export const SectionTabsContext = createContext<string | null>(null)
+
 export function Section({
   title,
   children,
   right,
+  tab,
+  className = '',
 }: {
   title: string
   children: ReactNode
   right?: ReactNode
+  tab?: string
+  className?: string
 }) {
+  const activeTab = useContext(SectionTabsContext)
+  if (tab && activeTab !== null && activeTab !== tab) return null
   return (
-    <section className="inspector-section">
+    <section className={`inspector-section ${className}`}>
       <header>
         <h4>{title}</h4>
         {right}

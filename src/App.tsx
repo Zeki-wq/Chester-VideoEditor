@@ -321,7 +321,7 @@ export default function App() {
 
   return (
     <div
-      className={`app${drawer ? ' has-drawer' : ''}`}
+      className={`app${drawer && drawer !== 'mixer' ? ' has-drawer' : ''}`}
       data-maximized={maximized ?? undefined}
       onPointerMove={(e) => {
         const p = (e.target as HTMLElement | null)?.closest('[data-panel]')?.getAttribute('data-panel')

@@ -2,7 +2,7 @@
   "name": "chester",
   "productName": "Chester",
   "private": true,
-  "version": "3.2.0",
+  "version": "3.3.0",
   "description": "Chester — CapCut benzeri masaüstü video editörü",
   "author": "Chester",
   "type": "module",
@@ -14,7 +14,8 @@
     "app": "node scripts/dev.mjs",
     "dist": "npm run build && electron-builder --win nsis",
     "preview": "vite preview",
-    "test": "node --test tests/core.test.ts"
+    "test": "node --test tests/core.test.ts tests/store.test.ts",
+    "qa:ui": "node scripts/qa/runner.mjs all"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Volume2, VolumeX } from 'lucide-react'
 import { useEditor } from '../store'
 import { onVU } from '../lib/playbackBus'
+import { useLiveHistory } from '../lib/useLiveHistory'
 
 function gainToDb(gain: number): string {
   if (gain <= 0.005) return '-∞ dB'
@@ -19,6 +20,8 @@ export function AudioMixer() {
   const project = useEditor((s) => s.project)
   const setTrack = useEditor((s) => s.setTrack)
   const setProjectSettings = useEditor((s) => s.setProjectSettings)
+  const liveTrack = useLiveHistory()
+  const liveMaster = useLiveHistory()
   const [vu, setVu] = useState({ left: 0, right: 0, clip: false })
 
   useEffect(() => {
@@ -26,30 +29,25 @@ export function AudioMixer() {
   }, [])
 
   const tracks = project.tracks.filter((t) => t.type !== 'text')
+  const masterMuted = project.masterVolume <= 0.005
 
   return (
     <div className="mixer">
-      <div className="mixer-strips">
+      <div className="mixer-bank" role="group" aria-label="Kanal ses şeritleri">
         {tracks.map((t) => {
           const gain = typeof t.gain === 'number' ? t.gain : 1
           const pan = typeof t.pan === 'number' ? t.pan : 0
           return (
-            <div key={t.id} className={`mixer-strip ${t.muted ? 'muted' : ''}`}>
-              <div className="mixer-name" title={t.name}>
-                {t.name}
-              </div>
-
-              <div className="mixer-pan">
-                <span>{formatPan(pan)}</span>
-                <input
-                  type="range"
-                  min={-1}
-                  max={1}
-                  step={0.05}
-                  value={pan}
-                  onChange={(e) => setTrack(t.id, { pan: Number(e.target.value) })}
-                  title="Stereo Pan (Sol / Merkez / Sağ)"
-                />
+            <div
+              key={t.id}
+              className={`mixer-strip ${t.muted ? 'muted' : ''} ${t.solo ? 'solo' : ''}`}
+              data-mixer-track={t.id}
+            >
+              <div className="mixer-strip-head">
+                <span className={`mixer-type-dot ${t.type}`} aria-hidden />
+                <span className="mixer-name" title={t.name}>
+                  {t.name}
+                </span>
               </div>
 
               <div className="mixer-fader-wrap">
@@ -60,25 +58,55 @@ export function AudioMixer() {
                   max={2}
                   step={0.02}
                   value={gain}
-                  onChange={(e) => setTrack(t.id, { gain: Number(e.target.value) })}
-                  title={`${t.name} kazancı: ${gainToDb(gain)}`}
+                  aria-label={`${t.name} kazancı`}
+                  onChange={(e) => {
+                    liveTrack.begin()
+                    setTrack(t.id, { gain: Number(e.target.value) }, false)
+                  }}
+                  onKeyUp={liveTrack.end}
+                  onBlur={liveTrack.end}
+                  onDoubleClick={() => setTrack(t.id, { gain: 1 })}
+                  title={`${t.name} kazancı: ${gainToDb(gain)} — çift tık: 0 dB`}
                 />
+                <span className="mixer-zero" aria-hidden />
               </div>
 
               <div className="mixer-db">{gainToDb(gain)}</div>
+
+              <div className="mixer-pan">
+                <input
+                  type="range"
+                  min={-1}
+                  max={1}
+                  step={0.05}
+                  value={pan}
+                  aria-label={`${t.name} stereo denge`}
+                  onChange={(e) => {
+                    liveTrack.begin()
+                    setTrack(t.id, { pan: Number(e.target.value) }, false)
+                  }}
+                  onKeyUp={liveTrack.end}
+                  onBlur={liveTrack.end}
+                  onDoubleClick={() => setTrack(t.id, { pan: 0 })}
+                  title="Stereo Pan (Sol / Merkez / Sağ) — çift tık: merkez"
+                />
+                <span>{formatPan(pan)}</span>
+              </div>
 
               <div className="mixer-btns">
                 <button
                   type="button"
                   className={t.muted ? 'active warn' : ''}
+                  aria-pressed={t.muted}
                   onClick={() => setTrack(t.id, { muted: !t.muted })}
-                  title="Sessize al (Mute)"
+                  title={t.muted ? 'Sessize almayı kapat (Mute)' : 'Sessize al (Mute)'}
                 >
                   M
                 </button>
                 <button
                   type="button"
                   className={t.solo ? 'active accent' : ''}
+                  aria-pressed={t.solo}
                   onClick={() => setTrack(t.id, { solo: !t.solo })}
                   title="Yalnız çal (Solo)"
                 >
@@ -88,6 +116,7 @@ export function AudioMixer() {
                   <button
                     type="button"
                     className={t.ducking ? 'active ok' : ''}
+                    aria-pressed={t.ducking}
                     onClick={() => setTrack(t.id, { ducking: !t.ducking })}
                     title="Auto-Duck (konuşmada müziği kıs)"
                   >
@@ -98,10 +127,15 @@ export function AudioMixer() {
             </div>
           )
         })}
+      </div>
 
-        <div className="mixer-strip master">
-          <div className="mixer-name">Ana Çıkış</div>
-          <div className="mixer-vu">
+      <div className={`mixer-master ${masterMuted ? 'muted' : ''}`} role="group" aria-label="Ana çıkış">
+        <div className="mixer-strip-head">
+          <span className="mixer-type-dot master" aria-hidden />
+          <span className="mixer-name">Ana Çıkış</span>
+        </div>
+        <div className="mixer-master-body">
+          <div className="mixer-vu" aria-hidden>
             <div className="mixer-vu-col">
               <div className="mixer-vu-fill" style={{ height: `${Math.round(vu.left * 100)}%` }} />
             </div>
@@ -109,7 +143,6 @@ export function AudioMixer() {
               <div className="mixer-vu-fill" style={{ height: `${Math.round(vu.right * 100)}%` }} />
             </div>
           </div>
-
           <div className="mixer-fader-wrap">
             <input
               type="range"
@@ -118,23 +151,32 @@ export function AudioMixer() {
               max={2}
               step={0.02}
               value={project.masterVolume}
-              onChange={(e) => setProjectSettings({ masterVolume: Number(e.target.value) })}
-              title={`Ana ses: ${gainToDb(project.masterVolume)}`}
+              aria-label="Ana çıkış seviyesi"
+              onChange={(e) => {
+                liveMaster.begin()
+                setProjectSettings({ masterVolume: Number(e.target.value) }, false)
+              }}
+              onKeyUp={liveMaster.end}
+              onBlur={liveMaster.end}
+              onDoubleClick={() => setProjectSettings({ masterVolume: 1 })}
+              title={`Ana ses: ${gainToDb(project.masterVolume)} — çift tık: 0 dB`}
             />
+            <span className="mixer-zero" aria-hidden />
           </div>
+        </div>
 
-          <div className="mixer-db">{gainToDb(project.masterVolume)}</div>
+        <div className="mixer-db">{gainToDb(project.masterVolume)}</div>
 
-          <div className="mixer-btns">
-            <button
-              type="button"
-              className={project.masterVolume <= 0.005 ? 'active warn' : ''}
-              onClick={() => setProjectSettings({ masterVolume: project.masterVolume <= 0.005 ? 1 : 0 })}
-              title="Ana çıkışı sessize al / aç"
-            >
-              {project.masterVolume <= 0.005 ? <VolumeX size={11} /> : <Volume2 size={11} />}
-            </button>
-          </div>
+        <div className="mixer-btns">
+          <button
+            type="button"
+            className={masterMuted ? 'active warn' : ''}
+            aria-pressed={masterMuted}
+            onClick={() => setProjectSettings({ masterVolume: masterMuted ? 1 : 0 })}
+            title={masterMuted ? 'Ana çıkışı aç' : 'Ana çıkışı sessize al'}
+          >
+            {masterMuted ? <VolumeX size={12} /> : <Volume2 size={12} />}
+          </button>
         </div>
       </div>
     </div>

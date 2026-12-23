@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import './styles.css'
+import './chrome.css'
 import { useEditor } from './store'
 import { createFileSink, exportProject, estimateBitrate } from './lib/export'
 import { buildAsset, bridge } from './lib/media'
