@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Switch, cx } from './primitives'
+import { CollapsibleSection, Switch, cx } from './primitives'
 
 export * from './primitives'
 
@@ -234,23 +234,27 @@ export function Section({
   right,
   tab,
   className = '',
+  storageKey,
 }: {
   title: string
   children: ReactNode
   right?: ReactNode
   tab?: string
   className?: string
+  storageKey?: string
 }) {
   const activeTab = useContext(SectionTabsContext)
   if (tab && activeTab !== null && activeTab !== tab) return null
   return (
-    <section className={`inspector-section ${className}`}>
-      <header>
-        <h4>{title}</h4>
-        {right}
-      </header>
-      <div className="section-body">{children}</div>
-    </section>
+    <CollapsibleSection
+      title={title}
+      right={right}
+      storageKey={storageKey ?? `section:${title}`}
+      defaultOpen
+      className={className}
+    >
+      {children}
+    </CollapsibleSection>
   )
 }
 

@@ -1,0 +1,696 @@
+/* ==================================================================
+   Chester 3.4 — Denetçi (Inspector) (Faz 3)
+   Yapışkan sekme rayı (2px aksan çizgisi), kompakt bölümler,
+   2 sütun alanlar, etiket-sol/kontrol-sağ seçimler, Pro FX kartı,
+   proje özeti ızgarası.
+   @layer layout
+   ================================================================== */
+
+@layer layout {
+  .inspector.ep-inspector .inspector-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding: 8px 12px 22px;
+    min-width: 0;
+  }
+
+  .inspector.ep-inspector .inspector-title {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 2px 8px;
+    min-width: 0;
+  }
+  .inspector.ep-inspector .inspector-title > div {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .inspector.ep-inspector .inspector-title h3 {
+    margin: 0;
+    max-width: none;
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: -0.005em;
+    line-height: 1.3;
+    color: var(--text-1);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .inspector.ep-inspector .inspector-title span {
+    display: block;
+    margin-top: 2px;
+    font-size: 9.5px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    color: var(--text-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .inspector.ep-inspector .inspector-title .icon-btn {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    border-radius: var(--radius-sm);
+    color: var(--text-3);
+  }
+  .inspector.ep-inspector .inspector-title .icon-btn:hover:not(:disabled) {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+
+  /* ---------- yapışkan sekme rayı ---------- */
+  .ep-inspector .inspector-tabs {
+    position: sticky;
+    top: 0;
+    z-index: 9;
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 1px;
+    height: 36px;
+    margin: 0 -12px 2px;
+    padding: 0 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    background: var(--surface-1);
+    border-top: 1px solid var(--border-1);
+    border-bottom: 1px solid var(--border-1);
+    backdrop-filter: none;
+  }
+  .ep-inspector .inspector-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .ep-inspector .inspector-tabs button {
+    position: relative;
+    flex: none;
+    height: 100%;
+    padding: 0 7px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--text-3);
+    font-size: 10.5px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    box-shadow: none;
+    transition: color var(--dur-1) var(--ease-out);
+  }
+  .ep-inspector .inspector-tabs button:hover {
+    background: transparent;
+    color: var(--text-1);
+  }
+  .ep-inspector .inspector-tabs button:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -3px;
+    border-radius: var(--radius-xs);
+  }
+  .ep-inspector .inspector-tabs button.active {
+    background: transparent;
+    border-color: transparent;
+    color: var(--text-1);
+    box-shadow: none;
+  }
+  .ep-inspector .inspector-tabs button.active::after {
+    content: '';
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: 0;
+    height: 2px;
+    border-radius: 2px 2px 0 0;
+    background: var(--accent);
+  }
+
+  /* ---------- katlanabilir bölümler ---------- */
+  .ep-inspector .ui-collapsible.inspector-section {
+    margin: 0;
+    border: 0;
+    border-bottom: 1px solid var(--border-1);
+    border-radius: 0;
+    background: transparent;
+  }
+  .ep-inspector .ui-collapsible.inspector-section:last-child {
+    border-bottom: 0;
+  }
+  .ep-inspector .ui-collapsible.inspector-section > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-height: 32px;
+    padding: 0 2px 0 0;
+    margin: 0;
+    border: 0;
+  }
+  .ep-inspector .ui-collapsible-head {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 32px;
+    padding: 0 2px;
+    border: 0;
+    background: transparent;
+    color: var(--text-2);
+    text-align: left;
+    cursor: pointer;
+  }
+  .ep-inspector .ui-collapsible-head:hover {
+    color: var(--text-1);
+  }
+  .ep-inspector .ui-collapsible-head:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+    border-radius: var(--radius-xs);
+  }
+  .ep-inspector .ui-collapsible-head h4 {
+    margin: 0;
+    color: inherit;
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.075em;
+    line-height: 1.25;
+    text-transform: uppercase;
+  }
+  .ep-inspector .ui-collapsible-chevron {
+    flex: none;
+    color: var(--text-3);
+  }
+  .ep-inspector .ui-collapsible-icon {
+    display: inline-grid;
+    place-items: center;
+    color: var(--text-3);
+  }
+  .ep-inspector .ui-collapsible-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    color: var(--text-3);
+  }
+  .ep-inspector .ui-collapsible .section-body,
+  .ep-inspector .inspector-section .section-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 2px 2px 12px;
+  }
+
+  /* ---------- alanlar ---------- */
+  .ep-inspector .field-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    align-items: start;
+  }
+  .ep-inspector .number-field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    font-size: 9.5px;
+    font-weight: 500;
+    color: var(--text-3);
+  }
+  .ep-inspector .number-wrap {
+    display: flex;
+    align-items: center;
+    height: 28px;
+    padding: 0 6px 0 7px;
+    gap: 4px;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-sm);
+    background: var(--surface-inset);
+    color: var(--text-1);
+    transition:
+      border-color var(--dur-1) var(--ease-out),
+      background var(--dur-1) var(--ease-out);
+  }
+  .ep-inspector .number-wrap:focus-within {
+    border-color: var(--accent-line);
+    background: var(--surface-2);
+  }
+  .ep-inspector .number-wrap input {
+    width: 100%;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--text-1);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .ep-inspector .number-wrap .suffix {
+    flex: none;
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    color: var(--text-3);
+  }
+
+  .ep-inspector .select-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(110px, 48%);
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+    font-size: 10.5px;
+    color: var(--text-2);
+  }
+  .ep-inspector .select-field > span {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.25;
+  }
+  .ep-inspector .select-field > .ui-select,
+  .ep-inspector .select-field > select {
+    width: 100%;
+    min-width: 0;
+  }
+  .ep-inspector .select-field select {
+    height: 28px;
+    padding: 0 6px;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-sm);
+    background: var(--surface-inset);
+    color: var(--text-1);
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .ep-inspector .select-field select:focus {
+    outline: none;
+    border-color: var(--accent-line);
+  }
+  .ep-inspector .select-field .ui-select-btn {
+    height: 28px;
+    padding: 0 6px 0 8px;
+    background: var(--surface-inset);
+    border-color: var(--border-1);
+    font-size: 11px;
+    color: var(--text-1);
+  }
+  .ep-inspector .select-field .ui-select-btn:hover:not(:disabled) {
+    background: var(--surface-2);
+    border-color: var(--border-2);
+  }
+
+  .ep-inspector .color-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    font-size: 10.5px;
+    color: var(--text-2);
+  }
+  .ep-inspector .color-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 6px;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-sm);
+    background: var(--surface-inset);
+  }
+  .ep-inspector .color-wrap input[type='color'] {
+    width: 22px;
+    height: 20px;
+    padding: 0;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-xs);
+    background: transparent;
+    cursor: pointer;
+  }
+  .ep-inspector .color-wrap input[type='text'],
+  .ep-inspector .color-wrap span {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    color: var(--text-2);
+  }
+
+  .ep-inspector .text-input {
+    width: 100%;
+    min-height: 54px;
+    padding: 7px 8px;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-sm);
+    background: var(--surface-inset);
+    color: var(--text-1);
+    font-size: 11px;
+    line-height: 1.5;
+    resize: vertical;
+  }
+  .ep-inspector .text-input:focus {
+    outline: none;
+    border-color: var(--accent-line);
+    background: var(--surface-2);
+  }
+
+  /* slider'lar — kompakt satır + mono değer */
+  .ep-inspector .slider {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+  .ep-inspector .slider.disabled {
+    opacity: 0.42;
+  }
+  .ep-inspector .slider-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 10px;
+    line-height: 1.3;
+  }
+  .ep-inspector .slider-label {
+    color: var(--text-2);
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ep-inspector .slider-value {
+    flex: none;
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-1);
+  }
+  .ep-inspector .slider input[type='range'] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 16px;
+    margin: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+  .ep-inspector .slider input[type='range']::-webkit-slider-runnable-track {
+    height: 3px;
+    border-radius: 2px;
+    background: var(--surface-3);
+  }
+  .ep-inspector .slider input[type='range']::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 11px;
+    height: 11px;
+    margin-top: -4px;
+    border-radius: 50%;
+    background: var(--text-1);
+    border: 2px solid var(--surface-1);
+    box-shadow: 0 0 0 1px var(--border-2);
+  }
+  .ep-inspector .slider input[type='range']:hover::-webkit-slider-thumb {
+    background: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent-line);
+  }
+  .ep-inspector .slider input[type='range']:focus-visible::-webkit-slider-thumb {
+    box-shadow: 0 0 0 2px var(--focus);
+  }
+
+  .ep-inspector .segmented {
+    display: flex;
+    gap: 1px;
+    padding: 2px;
+    height: 28px;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-sm);
+    background: var(--surface-inset);
+  }
+  .ep-inspector .segmented button {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 22px;
+    padding: 0 5px;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--text-3);
+    font-size: 9.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ep-inspector .segmented button:hover {
+    color: var(--text-1);
+  }
+  .ep-inspector .segmented button.active {
+    background: var(--surface-3);
+    color: var(--text-1);
+    box-shadow: inset 0 0 0 1px var(--border-2);
+  }
+
+  .ep-inspector .speed-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .ep-inspector .speed-chips button {
+    flex: 1 0 auto;
+    height: 24px;
+    padding: 0 7px;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-xs);
+    background: var(--surface-inset);
+    color: var(--text-2);
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      border-color var(--dur-1) var(--ease-out),
+      color var(--dur-1) var(--ease-out),
+      background var(--dur-1) var(--ease-out);
+  }
+  .ep-inspector .speed-chips button:hover {
+    border-color: var(--border-2);
+    color: var(--text-1);
+    background: var(--surface-2);
+  }
+  .ep-inspector .speed-chips button.active {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .ep-inspector .button,
+  .ep-inspector .panel-action {
+    border-radius: var(--radius-sm);
+  }
+  .ep-inspector .micro-hint {
+    margin: 0;
+    font-size: 9.5px;
+    line-height: 1.5;
+    color: var(--text-3);
+  }
+  .ep-inspector .field-row .button {
+    height: 28px;
+    padding: 0 8px;
+    font-size: 10.5px;
+    min-width: 0;
+  }
+
+  /* ---------- Pro Ses Stüdyosu kartı ---------- */
+  .ep-inspector .ui-collapsible.inspector-section.pro-studio-card {
+    margin: 8px 0 6px;
+    padding: 0;
+    border: 1px solid var(--accent-line);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface-2));
+    overflow: hidden;
+  }
+  .ep-inspector .ui-collapsible.pro-studio-card > header {
+    align-items: flex-start;
+    min-height: 0;
+    padding: 4px 8px 4px 6px;
+    margin: 0;
+    border-bottom: 0;
+  }
+  .ep-inspector .ui-collapsible.pro-studio-card > header:has(+ .section-body) {
+    border-bottom: 1px solid color-mix(in srgb, var(--accent-line) 55%, transparent);
+  }
+  .ep-inspector .ui-collapsible.pro-studio-card .ui-collapsible-head {
+    height: auto;
+    min-height: 28px;
+    align-items: center;
+    padding: 2px 0;
+    color: var(--accent);
+  }
+  .ep-inspector .ui-collapsible.pro-studio-card .ui-collapsible-head h4 {
+    color: var(--accent);
+    font-size: 9px;
+    letter-spacing: 0.055em;
+    line-height: 1.35;
+    white-space: normal;
+  }
+  .ep-inspector .ui-collapsible.pro-studio-card .ui-collapsible-chevron,
+  .ep-inspector .ui-collapsible.pro-studio-card .ui-collapsible-right {
+    color: var(--accent);
+  }
+  .ep-inspector .ui-collapsible.pro-studio-card .section-body {
+    padding: 8px 10px 10px;
+    gap: 8px;
+  }
+  .ep-inspector .ui-collapsible.pro-studio-card .audio-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .ep-inspector .ui-collapsible.pro-studio-card .audio-presets button {
+    flex: 1 0 auto;
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-xs);
+    background: var(--surface-inset);
+    color: var(--text-2);
+    font-size: 9.5px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .ep-inspector .ui-collapsible.pro-studio-card .audio-presets button:hover {
+    border-color: var(--accent-line);
+    background: var(--surface-2);
+    color: var(--accent);
+  }
+
+  /* ---------- proje ayarları özeti ---------- */
+  .ep-proj-summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1px;
+    margin: 2px 0 10px;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-md);
+    background: var(--border-1);
+    overflow: hidden;
+  }
+  .ep-proj-summary > div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 8px 7px;
+    min-width: 0;
+    background: var(--surface-inset);
+  }
+  .ep-proj-summary span {
+    font-size: 8px;
+    font-weight: 600;
+    letter-spacing: 0.075em;
+    text-transform: uppercase;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .ep-proj-summary strong {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-1);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ep-inspector .aspect-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .ep-inspector .aspect-grid button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 6px 2px;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-sm);
+    background: var(--surface-inset);
+    color: var(--text-2);
+    font-size: 9px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      border-color var(--dur-1) var(--ease-out),
+      background var(--dur-1) var(--ease-out),
+      color var(--dur-1) var(--ease-out);
+  }
+  .ep-inspector .aspect-grid button:hover {
+    border-color: var(--border-2);
+    background: var(--surface-2);
+    color: var(--text-1);
+  }
+  .ep-inspector .aspect-grid button.active {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .ep-inspector .aspect-grid button em {
+    font-style: normal;
+    font-family: var(--font-mono);
+    font-size: 7.5px;
+    letter-spacing: -0.02em;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .ep-inspector .aspect-grid button.active em {
+    color: color-mix(in srgb, var(--accent) 78%, var(--text-1));
+  }
+  .ep-inspector .audio-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .ep-inspector .audio-presets button {
+    flex: 1 0 auto;
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-xs);
+    background: var(--surface-inset);
+    color: var(--text-2);
+    font-size: 9.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      border-color var(--dur-1) var(--ease-out),
+      background var(--dur-1) var(--ease-out),
+      color var(--dur-1) var(--ease-out);
+  }
+  .ep-inspector .audio-presets button:hover {
+    border-color: var(--accent-line);
+    background: var(--surface-2);
+    color: var(--accent);
+  }
+
+  /* proje kitaplığı bölümü */
+  .ep-inspector .library-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .ep-inspector .library-actions .panel-action {
+    height: 28px;
+    padding: 0 8px;
+    font-size: 10px;
+  }
+  .ep-inspector .ui-collapsible .wide,
+  .ep-inspector .inspector-body > .wide {
+    width: 100%;
+    justify-content: center;
+  }
+}

@@ -5,6 +5,7 @@ import { useEditor } from './store'
 import { createFileSink, exportProject, estimateBitrate } from './lib/export'
 import { buildAsset, bridge } from './lib/media'
 import { useLibrary } from './lib/library'
+import { useLayout } from './lib/layout'
 import { projectDuration } from './types'
 
 const container = document.getElementById('root')
@@ -15,6 +16,7 @@ createRoot(container).render(<App />)
 ;(window as unknown as { __kurgu: unknown }).__kurgu = {
   useEditor,
   useLibrary,
+  useLayout,
   exportProject,
   createFileSink,
   estimateBitrate,

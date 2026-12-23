@@ -10,8 +10,17 @@ import { UpdateDialog } from './components/UpdateDialog'
 import { AIConnectDialog, useAiBridgeUI } from './components/AIConnectDialog'
 import { CommandPalette } from './components/CommandPalette'
 import { DrawerHost } from './components/DrawerHost'
-import { Modal } from './components/ui'
+import { Modal, Toast } from './components/ui'
 import { useEditor, type MaximizePanel } from './store'
+import {
+  LEFT_DEFAULT,
+  LEFT_MAX,
+  LEFT_MIN,
+  RIGHT_DEFAULT,
+  RIGHT_MAX,
+  RIGHT_MIN,
+  useLayout,
+} from './lib/layout'
 import { useUpdater } from './lib/update'
 import { initAIBridge, useAiConfirm } from './lib/aiCommands'
 import { projectDuration } from './types'
@@ -40,6 +49,62 @@ export default function App() {
   const hasClips = useEditor((s) => s.project.clips.length > 0)
   const missingCount = useEditor((s) => s.assets.filter((a) => a.missing).length)
   const autosaveAt = useEditor((s) => s.autosaveAt)
+  const leftWidth = useLayout((s) => s.leftWidth)
+  const leftCollapsed = useLayout((s) => s.leftCollapsed)
+  const rightWidth = useLayout((s) => s.rightWidth)
+  const rightCollapsed = useLayout((s) => s.rightCollapsed)
+  const setLeftWidth = useLayout((s) => s.setLeftWidth)
+  const setRightWidth = useLayout((s) => s.setRightWidth)
+
+  const beginResize = (
+    e: React.PointerEvent,
+    side: 'left' | 'right',
+    startWidth: number,
+  ) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    const startX = e.clientX
+    let last = startWidth
+    document.body.classList.add('is-resizing-ep')
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX
+      if (side === 'left') {
+        last = startWidth + dx
+        setLeftWidth(last)
+      } else {
+        last = startWidth - dx
+        setRightWidth(last)
+      }
+    }
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+      document.body.classList.remove('is-resizing-ep')
+      if (side === 'left') setLeftWidth(last)
+      else setRightWidth(last)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }
+
+  const onResizerKey = (e: React.KeyboardEvent, side: 'left' | 'right') => {
+    const min = side === 'left' ? LEFT_MIN : RIGHT_MIN
+    const max = side === 'left' ? LEFT_MAX : RIGHT_MAX
+    const cur = side === 'left' ? leftWidth : rightWidth
+    let next: number | null = null
+    if (e.key === 'ArrowRight') next = side === 'left' ? cur + 4 : cur - 4
+    else if (e.key === 'ArrowLeft') next = side === 'left' ? cur - 4 : cur + 4
+    else if (e.key === 'Home') next = min
+    else if (e.key === 'End') next = max
+    if (next === null) return
+    e.preventDefault()
+    e.stopPropagation()
+    const clamped = Math.min(max, Math.max(min, next))
+    if (side === 'left') setLeftWidth(clamped)
+    else setRightWidth(clamped)
+  }
 
   useEffect(() => {
     document.documentElement.dataset.theme = useEditor.getState().theme
@@ -323,6 +388,14 @@ export default function App() {
     <div
       className={`app${drawer && drawer !== 'mixer' ? ' has-drawer' : ''}`}
       data-maximized={maximized ?? undefined}
+      data-left-collapsed={leftCollapsed ? 'true' : undefined}
+      data-right-collapsed={rightCollapsed ? 'true' : undefined}
+      style={
+        {
+          '--ep-left-w': `${leftWidth}px`,
+          '--ep-right-w': `${rightWidth}px`,
+        } as React.CSSProperties
+      }
       onPointerMove={(e) => {
         const p = (e.target as HTMLElement | null)?.closest('[data-panel]')?.getAttribute('data-panel')
         if (p === 'media' || p === 'preview' || p === 'inspector' || p === 'timeline') {
@@ -378,7 +451,7 @@ export default function App() {
         if (packs) useEditor.getState().notify(`${packs} efekt eklendi`)
       }}
     >
-      <TopBar onExport={() => setExportOpen(true)} onHelp={() => setShowHelp(true)} />
+      <TopBar onExport={() => setExportOpen(true)} onHelp={() => setShowHelp(true)} onCommand={() => setPaletteOpen(true)} />
 
       {autosavePending && !hasClips ? (
         <div className="recovery-bar">
@@ -409,7 +482,39 @@ export default function App() {
 
       <div className="app-body">
         <MediaPanel />
+        {!leftCollapsed ? (
+          <div
+            className="ep-resizer ep-resizer-left"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Sol panel genişliği"
+            aria-valuemin={LEFT_MIN}
+            aria-valuemax={LEFT_MAX}
+            aria-valuenow={leftWidth}
+            tabIndex={0}
+            title="Sürükleyerek genişlet · Çift tık: varsayılan"
+            onPointerDown={(e) => beginResize(e, 'left', leftWidth)}
+            onKeyDown={(e) => onResizerKey(e, 'left')}
+            onDoubleClick={() => setLeftWidth(LEFT_DEFAULT)}
+          />
+        ) : null}
         <Preview />
+        {!rightCollapsed ? (
+          <div
+            className="ep-resizer ep-resizer-right"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Denetçi genişliği"
+            aria-valuemin={RIGHT_MIN}
+            aria-valuemax={RIGHT_MAX}
+            aria-valuenow={rightWidth}
+            tabIndex={0}
+            title="Sürükleyerek genişlet · Çift tık: varsayılan"
+            onPointerDown={(e) => beginResize(e, 'right', rightWidth)}
+            onKeyDown={(e) => onResizerKey(e, 'right')}
+            onDoubleClick={() => setRightWidth(RIGHT_DEFAULT)}
+          />
+        ) : null}
         <Inspector />
         <DrawerHost />
       </div>
@@ -557,7 +662,7 @@ export default function App() {
       </Modal>
 
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onExport={() => setExportOpen(true)} />
-      {toast ? <div className="toast">{toast.text}</div> : null}
+      {toast ? <Toast text={toast.text} /> : null}
       {dragging ? (
         <div className="drop-overlay">
           <div className="drop-box">Videoyu bırak, Chester’a ekle</div>

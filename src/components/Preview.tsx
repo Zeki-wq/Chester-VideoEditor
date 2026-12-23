@@ -1,5 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Camera, Columns2, Grid3X3, Maximize2, Pause, Play, Scan, SkipBack, SkipForward, Smartphone, Snowflake } from 'lucide-react'
+import {
+  Camera,
+  Columns2,
+  Focus,
+  Grid3X3,
+  Maximize,
+  Maximize2,
+  Minimize,
+  Pause,
+  Play,
+  Scan,
+  SkipBack,
+  SkipForward,
+  Smartphone,
+  Snowflake,
+} from 'lucide-react'
 import { useEditor, type PreviewScale } from '../store'
 import { projectDuration } from '../types'
 import { MediaStore, Renderer, playMediaAt, syncMediaAt } from '../lib/renderer'
@@ -28,6 +43,7 @@ export function Preview() {
   const drawToken = useRef(0)
   const [guides, setGuides] = useState(false)
   const [safe, setSafe] = useState(false)
+  const [isFullscreen, setIsFullscreen] = useState(false)
   const [socialOverlay, setSocialOverlay] = useState<SocialOverlay>('none')
   const [compareEnabled, setCompareEnabled] = useState(false)
   const [compareSplit, setCompareSplit] = useState(0.5)
@@ -338,12 +354,33 @@ export function Preview() {
     window.addEventListener('pointerup', onUp)
   }
 
+  useEffect(() => {
+    const onFs = () => setIsFullscreen(!!document.fullscreenElement)
+    document.addEventListener('fullscreenchange', onFs)
+    return () => document.removeEventListener('fullscreenchange', onFs)
+  }, [])
+
+  const fitPreview = () => {
+    const el = canvasRef.current?.parentElement
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+
+  const toggleFullscreen = () => {
+    const el = document.querySelector<HTMLElement>('.preview-panel')
+    if (!el) return
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {})
+    } else if (el.requestFullscreen) {
+      void el.requestFullscreen().catch(() => {})
+    }
+  }
+
   const hasClips = project.clips.length > 0
 
   return (
-    <div className="preview-panel" data-panel="preview">
-      <div className="preview-stage">
-        <div className="preview-tools">
+    <div className="preview-panel ep-preview" data-panel="preview">
+      <div className="preview-stage ep-preview-stage">
+        <div className="preview-tools ep-viewer-bar" role="toolbar" aria-label="Görüntüleyici araçları">
           <IconButton
             label="Üçler kuralı"
             title="Üçler kuralı ızgarası"
@@ -368,6 +405,7 @@ export function Preview() {
           >
             <Smartphone size={15} />
           </IconButton>
+          <span className="ep-viewer-sep" aria-hidden />
           <IconButton
             label="Öncesi / Sonrası"
             title="Renk & efekt öncesi / sonrası kıyaslama perdesi"
@@ -391,6 +429,18 @@ export function Preview() {
             onClick={takeSnapshot}
           >
             <Camera size={15} />
+          </IconButton>
+          <span className="ep-viewer-sep" aria-hidden />
+          <IconButton label="Önizlemeyi sığdır" title="Önizlemeyi sığdır" onClick={fitPreview}>
+            <Focus size={15} />
+          </IconButton>
+          <IconButton
+            label={isFullscreen ? 'Tam ekrandan çık' : 'Tam ekran'}
+            title={isFullscreen ? 'Tam ekrandan çık' : 'Tam ekran'}
+            active={isFullscreen}
+            onClick={toggleFullscreen}
+          >
+            {isFullscreen ? <Minimize size={15} /> : <Maximize size={15} />}
           </IconButton>
         </div>
         <div className="preview-frame" style={{ aspectRatio: `${project.width} / ${project.height}` }}>
@@ -558,13 +608,7 @@ export function Preview() {
           <span className="res-badge">
             {project.width}×{project.height} · {project.fps} fps
           </span>
-          <IconButton
-            label="Önizlemeyi sığdır"
-            onClick={() => {
-              const el = canvasRef.current?.parentElement
-              if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-            }}
-          >
+          <IconButton label="Önizlemeyi sığdır" title="Önizlemeyi sığdır" onClick={fitPreview}>
             <Maximize2 size={15} />
           </IconButton>
         </div>

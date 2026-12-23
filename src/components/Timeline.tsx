@@ -537,6 +537,11 @@ export function Timeline() {
   const [editingSeqName, setEditingSeqName] = useState('')
   const [tlHeight, setTlHeight] = useState<number>(() => loadTimelineHeight())
   const [resizingTl, setResizingTl] = useState(false)
+  useEffect(() => {
+    const onReset = () => setTlHeight(DEFAULT_TL_HEIGHT)
+    window.addEventListener('chester:layout-reset', onReset)
+    return () => window.removeEventListener('chester:layout-reset', onReset)
+  }, [])
   const drawer = useEditor((s) => s.drawer)
   const setDrawer = useEditor((s) => s.setDrawer)
   const mixerOpen = drawer === 'mixer'

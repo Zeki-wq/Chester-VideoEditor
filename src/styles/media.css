@@ -1,0 +1,568 @@
+/* ==================================================================
+   Chester 3.4 — Medya / Kitaplık paneli (Faz 3)
+   İçe aktarma bölgesi, arama + sıralama + ızgara/liste, varlık kartları.
+   @layer layout
+   ================================================================== */
+
+@layer layout {
+  .panel-body.ep-media-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 10px 14px;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  /* ---------- kompakt içe aktarma bölgesi ---------- */
+  .import-zone.ep-import {
+    flex: none;
+    min-height: 52px;
+    padding: 8px 10px;
+    gap: 9px;
+    border: 1px dashed var(--border-2);
+    border-radius: var(--radius-md);
+    background: var(--surface-inset);
+    cursor: pointer;
+    transition:
+      border-color var(--dur-1) var(--ease-out),
+      background var(--dur-1) var(--ease-out);
+  }
+  .import-zone.ep-import:hover {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+  }
+  .import-zone.ep-import.over {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .ep-import .import-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    border: 1px solid var(--border-1);
+    color: var(--text-2);
+  }
+  .ep-import:hover .import-icon {
+    color: var(--accent);
+    border-color: var(--accent-line);
+  }
+  .ep-import-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1;
+  }
+  .ep-import .ep-import-text strong {
+    display: block;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-1);
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ep-import .ep-import-text span {
+    font-size: 10px;
+    color: var(--text-3);
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* ---------- arama ---------- */
+  .panel-search.ep-media-search {
+    flex: none;
+    height: 30px;
+    padding: 0 8px;
+    gap: 6px;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-sm);
+    background: var(--surface-inset);
+    color: var(--text-3);
+    transition:
+      border-color var(--dur-1) var(--ease-out),
+      background var(--dur-1) var(--ease-out);
+  }
+  .ep-media-search:focus-within {
+    border-color: var(--accent-line);
+    background: var(--surface-2);
+    color: var(--text-2);
+  }
+  .ep-media-search input {
+    font-size: 11.5px;
+    color: var(--text-1);
+  }
+  .ep-media-search input::placeholder {
+    color: var(--text-3);
+  }
+
+  /* ---------- sıralama + görünüm araç çubuğu ---------- */
+  .ep-media-toolbar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .ep-media-sort {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .ep-media-sort .ui-select-btn {
+    height: 28px;
+    padding: 0 6px 0 8px;
+    background: var(--surface-inset);
+    border-color: var(--border-1);
+    font-size: 11px;
+    color: var(--text-2);
+  }
+  .ep-media-sort .ui-select-btn:hover:not(:disabled) {
+    background: var(--surface-2);
+    color: var(--text-1);
+  }
+  .ep-view-toggle {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    height: 28px;
+    padding: 2px;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-sm);
+    background: var(--surface-inset);
+  }
+  .ep-view-toggle .icon-btn {
+    width: 24px;
+    height: 22px;
+    border-radius: var(--radius-xs);
+    color: var(--text-3);
+  }
+  .ep-view-toggle .icon-btn:hover:not(:disabled) {
+    background: var(--hover-strong);
+    color: var(--text-1);
+  }
+  .ep-view-toggle .icon-btn.active {
+    background: var(--surface-3);
+    color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--border-2);
+  }
+
+  .panel-subhead.ep-media-subhead {
+    flex: none;
+    margin-top: 0;
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.075em;
+    text-transform: uppercase;
+    color: var(--text-3);
+  }
+  .ep-media-subhead .count {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    color: var(--text-3);
+    padding: 1px 5px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+    min-width: 18px;
+    text-align: center;
+  }
+
+  /* ---------- varlık listesi / ızgarası ---------- */
+  .asset-list.ep-asset-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+  .asset-list.ep-asset-list.is-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    align-content: start;
+  }
+
+  .asset-row.is-list {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 46px;
+    padding: 4px 6px 4px 4px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    cursor: pointer;
+    user-select: none;
+    transition:
+      background var(--dur-1) var(--ease-out),
+      border-color var(--dur-1) var(--ease-out);
+  }
+  .asset-row.is-list:hover {
+    background: var(--surface-2);
+    border-color: var(--border-1);
+  }
+  .asset-row.is-list .asset-thumb {
+    width: 64px;
+    height: 40px;
+    flex: none;
+    border-radius: var(--radius-xs);
+    overflow: hidden;
+    position: relative;
+    background: var(--surface-inset);
+    border: 1px solid var(--border-1);
+  }
+  .asset-row.is-list .asset-meta {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .asset-row .asset-name {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--text-1);
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .asset-row .asset-sub {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .asset-row.is-list .asset-source,
+  .asset-row.is-list .asset-remove,
+  .asset-row.is-list .asset-add {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-xs);
+    display: grid;
+    place-items: center;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-3);
+    opacity: 0;
+    cursor: pointer;
+    transition:
+      opacity var(--dur-1) var(--ease-out),
+      background var(--dur-1) var(--ease-out),
+      color var(--dur-1) var(--ease-out);
+  }
+  .asset-row.is-list .asset-add {
+    background: var(--surface-2);
+    border-color: var(--border-1);
+  }
+  .asset-row.is-list:hover .asset-source,
+  .asset-row.is-list:hover .asset-remove,
+  .asset-row.is-list:hover .asset-add,
+  .asset-row.is-list:focus-within .asset-source,
+  .asset-row.is-list:focus-within .asset-remove,
+  .asset-row.is-list:focus-within .asset-add {
+    opacity: 1;
+  }
+  .asset-row .asset-source:hover {
+    background: var(--hover-strong);
+    color: var(--info);
+  }
+  .asset-row .asset-remove:hover {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+  .asset-row .asset-add:hover {
+    color: var(--accent);
+    border-color: var(--accent-line);
+  }
+  .asset-row.is-list .asset-add {
+    display: none;
+  }
+
+  /* ızgara kartı */
+  .asset-row.is-grid {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    min-width: 0;
+    padding: 0;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+    overflow: hidden;
+    cursor: pointer;
+    user-select: none;
+    transition:
+      border-color var(--dur-1) var(--ease-out),
+      background var(--dur-1) var(--ease-out);
+  }
+  .asset-row.is-grid:hover {
+    border-color: var(--border-2);
+    background: var(--surface-3);
+  }
+  .asset-row.is-grid .asset-thumb {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    height: auto;
+    border-radius: 0;
+    overflow: hidden;
+    background: var(--surface-inset);
+    border-bottom: 1px solid var(--border-1);
+  }
+  .asset-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .asset-thumb-fallback {
+    width: 100%;
+    height: 100%;
+    display: grid;
+    place-items: center;
+    color: var(--text-3);
+    background: var(--surface-inset);
+  }
+  .asset-thumb-fallback.is-audio {
+    padding: 0 8px;
+    color: var(--ok);
+  }
+  .asset-wave {
+    width: 100%;
+    height: 60%;
+    display: block;
+    fill: currentColor;
+    opacity: 0.75;
+  }
+  .asset-kind {
+    position: absolute;
+    left: 5px;
+    bottom: 5px;
+    width: 18px;
+    height: 18px;
+    border-radius: var(--radius-xs);
+    background: color-mix(in srgb, var(--surface-0) 78%, transparent);
+    border: 1px solid var(--border-1);
+    display: grid;
+    place-items: center;
+    color: var(--text-2);
+    backdrop-filter: blur(4px);
+  }
+  .asset-row.is-grid .asset-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 7px 7px;
+    min-width: 0;
+  }
+  .asset-row.is-grid .asset-name {
+    font-size: 11px;
+  }
+  .asset-row.is-grid .asset-sub {
+    font-size: 8.5px;
+  }
+  .asset-row.is-grid .asset-source,
+  .asset-row.is-grid .asset-remove,
+  .asset-row.is-grid .asset-add {
+    position: absolute;
+    top: 5px;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-xs);
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--border-1);
+    background: color-mix(in srgb, var(--surface-0) 76%, transparent);
+    color: var(--text-2);
+    backdrop-filter: blur(4px);
+    opacity: 0;
+    cursor: pointer;
+    transition:
+      opacity var(--dur-1) var(--ease-out),
+      background var(--dur-1) var(--ease-out),
+      color var(--dur-1) var(--ease-out);
+  }
+  .asset-row.is-grid .asset-remove {
+    right: 5px;
+  }
+  .asset-row.is-grid .asset-source {
+    right: 33px;
+  }
+  .asset-row.is-grid .asset-add {
+    right: 61px;
+    color: var(--accent);
+    border-color: var(--accent-line);
+  }
+  .asset-row.is-grid:hover .asset-source,
+  .asset-row.is-grid:hover .asset-remove,
+  .asset-row.is-grid:hover .asset-add,
+  .asset-row.is-grid:focus-within .asset-source,
+  .asset-row.is-grid:focus-within .asset-remove,
+  .asset-row.is-grid:focus-within .asset-add {
+    opacity: 1;
+  }
+  .asset-row.is-grid .asset-remove:hover {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+  .asset-row.is-grid .asset-source:hover {
+    background: var(--info-soft);
+    color: var(--info);
+  }
+  .asset-row.is-grid .asset-add:hover {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  /* proxy rozetleri */
+  .asset-row .proxy-badge {
+    flex: none;
+    height: 18px;
+    padding: 0 5px;
+    display: inline-flex;
+    align-items: center;
+    border-radius: var(--radius-xs);
+    border: 1px solid var(--ok);
+    background: var(--ok-soft);
+    color: var(--ok);
+    font-family: var(--font-mono);
+    font-size: 8px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+  }
+  .asset-row.is-grid .proxy-badge {
+    position: absolute;
+    top: 7px;
+    left: 7px;
+  }
+  .asset-row .proxy-btn {
+    flex: none;
+    height: 20px;
+    padding: 0 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    border-radius: var(--radius-xs);
+    border: 1px solid var(--border-1);
+    background: var(--surface-inset);
+    color: var(--text-3);
+    font-size: 9px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .asset-row .proxy-btn:hover:not(:disabled) {
+    border-color: var(--accent-line);
+    color: var(--accent);
+  }
+  .asset-row.is-grid .proxy-btn {
+    position: absolute;
+    top: 26px;
+    left: 7px;
+    background: color-mix(in srgb, var(--surface-0) 76%, transparent);
+    opacity: 0;
+  }
+  .asset-row.is-grid:hover .proxy-btn {
+    opacity: 1;
+  }
+
+  /* boş durumlar */
+  .ep-panel-empty {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 28px 10px;
+    color: var(--text-3);
+    text-align: center;
+  }
+  .ep-panel-empty p {
+    margin: 4px 0 0;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  .ep-panel-empty span {
+    font-size: 10px;
+    color: var(--text-3);
+  }
+  .ep-asset-list .empty-hint-inline {
+    grid-column: 1 / -1;
+    padding: 22px 10px;
+    text-align: center;
+    font-size: 11px;
+    color: var(--text-3);
+  }
+
+  /* ---------- diğer sekmeler: sakin, desatüre ön izlemeler ---------- */
+  .filter-swatch,
+  .effect-swatch,
+  .transition-swatch,
+  .graphic-swatch {
+    filter: saturate(0.42) contrast(0.96) brightness(0.96);
+  }
+  .filter-card,
+  .effect-card,
+  .transition-card,
+  .preset-card,
+  .graphic-card {
+    border-radius: var(--radius-sm);
+    border-color: var(--border-1);
+    background: var(--surface-2);
+  }
+  .filter-card:hover,
+  .effect-card:hover,
+  .transition-card:hover,
+  .preset-card:hover,
+  .graphic-card:hover {
+    border-color: var(--border-2);
+    background: var(--surface-3);
+  }
+  .filter-card.active,
+  .effect-card.active,
+  .transition-card.active,
+  .preset-card.active,
+  .graphic-card.active {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+    box-shadow: none;
+  }
+  .text-presets .text-preset,
+  .text-preset {
+    border-radius: var(--radius-sm);
+    border-color: var(--border-1);
+    background: var(--surface-2);
+  }
+  .text-presets .text-preset:hover,
+  .text-preset:hover {
+    border-color: var(--border-2);
+    background: var(--surface-3);
+  }
+  .panel-body .panel-action,
+  .panel-body .library-actions .panel-action {
+    border-radius: var(--radius-sm);
+    border-color: var(--border-1);
+    background: var(--surface-2);
+    color: var(--text-2);
+    font-size: 10.5px;
+  }
+  .panel-body .panel-action:hover {
+    border-color: var(--border-2);
+    background: var(--surface-3);
+    color: var(--text-1);
+  }
+}

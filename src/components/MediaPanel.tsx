@@ -10,10 +10,14 @@ import {
   Film,
   Image as ImageIcon,
   Layers,
+  LayoutGrid,
+  List,
   Loader2,
   MonitorPlay,
   Music,
   Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Search,
   SlidersHorizontal,
@@ -30,7 +34,8 @@ import {
   ZoomIn,
   Volume2,
 } from 'lucide-react'
-import { useEditor } from '../store'
+import { useEditor, type LeftTab } from '../store'
+import { useLayout } from '../lib/layout'
 import { importFromDialogDetailed, importFromFiles, bridge, buildAsset, createProxyForAsset } from '../lib/media'
 import { allFilters, EFFECTS, EFFECT_CATEGORIES, EFFECT_MAP, type EffectCategory } from '../lib/effects'
 import { useLibrary } from '../lib/library'
@@ -39,7 +44,7 @@ import { TEXT_PRESETS } from '../lib/textPresets'
 import { GRAPHIC_TEMPLATES } from '../lib/graphicTemplates'
 import { formatDurationShort } from '../lib/time'
 import type { TextAnimation, TransitionKind } from '../types'
-import { Button, Slider, Toggle } from './ui'
+import { Button, IconButton, Select, Slider, Toggle } from './ui'
 
 import { TRANSITIONS, TRANSITION_CATEGORIES, type TransitionDef } from '../lib/transitions'
 import { SPUNKRAM_ASSETS, spunkramGroups, spunkramUrl } from '../lib/spunkram'
@@ -185,7 +190,72 @@ const TEXT_ANIMATIONS: Array<{ id: TextAnimation; label: string; category: strin
   { id: 'waveReveal', label: 'Dalga aç', category: 'Hareket' },
 ]
 
-function AssetRow({ id }: { id: string }) {
+const LEFT_TABS: Array<{ id: LeftTab; label: string; title: string; Icon: typeof Film }> = [
+  { id: 'media', label: 'Medya', title: 'Medya', Icon: Film },
+  { id: 'effects', label: 'Efekt', title: 'Efektler', Icon: Sparkles },
+  { id: 'transitions', label: 'Geçiş', title: 'Geçişler', Icon: Wand2 },
+  { id: 'text', label: 'Yazı', title: 'Yazı', Icon: Type },
+  { id: 'sfx', label: 'SFX', title: 'SFX / Ses Efektleri', Icon: Volume2 },
+  { id: 'library', label: 'Kitaplık', title: 'Kütüphane', Icon: Layers },
+]
+
+type AssetView = 'list' | 'grid'
+type AssetSort = 'recent' | 'name' | 'kind' | 'duration'
+
+const ASSET_VIEW_KEY = 'chester.mediaView.v1'
+const ASSET_SORT_KEY = 'chester.mediaSort.v1'
+
+function loadAssetView(): AssetView {
+  try {
+    const raw = localStorage.getItem(ASSET_VIEW_KEY)
+    return raw === 'list' ? 'list' : 'grid'
+  } catch {
+    return 'grid'
+  }
+}
+
+function loadAssetSort(): AssetSort {
+  try {
+    const raw = localStorage.getItem(ASSET_SORT_KEY)
+    if (raw === 'name' || raw === 'kind' || raw === 'duration') return raw
+  } catch {
+    // yoksay
+  }
+  return 'recent'
+}
+
+const KIND_ORDER: Record<string, number> = { video: 0, image: 1, audio: 2 }
+
+/** Ses varlıkları için deterministik, sakin dalga formu önizlemesi. */
+function WaveBars({ seed }: { seed: string }) {
+  const bars = useMemo(() => {
+    let h = 2166136261
+    for (let i = 0; i < seed.length; i++) {
+      h ^= seed.charCodeAt(i)
+      h = Math.imul(h, 16777619)
+    }
+    const out: number[] = []
+    for (let i = 0; i < 22; i++) {
+      h ^= h << 13
+      h ^= h >>> 17
+      h ^= h << 5
+      const v = Math.abs(h % 100) / 100
+      const env = Math.sin((i / 21) * Math.PI)
+      out.push(Math.max(0.14, (0.35 + v * 0.65) * (0.45 + env * 0.55)))
+    }
+    return out
+  }, [seed])
+  return (
+    <svg className="asset-wave" viewBox="0 0 88 28" preserveAspectRatio="none" aria-hidden>
+      {bars.map((v, i) => {
+        const h = Math.max(2, v * 26)
+        return <rect key={i} x={i * 4} y={(28 - h) / 2} width={2.2} height={h} rx={1} />
+      })}
+    </svg>
+  )
+}
+
+function AssetRow({ id, view = 'list' }: { id: string; view?: AssetView }) {
   const asset = useEditor((s) => s.assets.find((a) => a.id === id))
   const addAssetToTimeline = useEditor((s) => s.addAssetToTimeline)
   const isProxyBusy = useEditor((s) => !!s.proxyBusy[id])
@@ -213,7 +283,7 @@ function AssetRow({ id }: { id: string }) {
 
   return (
     <div
-      className="asset-row"
+      className={`asset-row is-${view}`}
       draggable
       onDragStart={(e) => {
         e.dataTransfer.setData('application/x-kurgu-asset', asset.id)
@@ -229,9 +299,13 @@ function AssetRow({ id }: { id: string }) {
       <div className="asset-thumb">
         {asset.thumbnail ? (
           <img src={asset.thumbnail} alt="" draggable={false} />
+        ) : asset.kind === 'audio' ? (
+          <div className="asset-thumb-fallback is-audio">
+            <WaveBars seed={asset.name} />
+          </div>
         ) : (
           <div className="asset-thumb-fallback">
-            {asset.kind === 'audio' ? <Music size={18} /> : <ImageIcon size={18} />}
+            {asset.kind === 'image' ? <ImageIcon size={18} /> : <Film size={18} />}
           </div>
         )}
         <span className="asset-kind">
@@ -332,6 +406,10 @@ export function MediaPanel() {
   const luts = useLibrary((s) => s.luts)
   const [dragOver, setDragOver] = useState(false)
   const [assetQuery, setAssetQuery] = useState('')
+  const [assetView, setAssetView] = useState<AssetView>(() => loadAssetView())
+  const [assetSort, setAssetSort] = useState<AssetSort>(() => loadAssetSort())
+  const leftCollapsed = useLayout((s) => s.leftCollapsed)
+  const setLeftCollapsed = useLayout((s) => s.setLeftCollapsed)
   const [fxMode, setFxMode] = useState<'filters' | 'effects' | 'presets'>('filters')
   const [fxQuery, setFxQuery] = useState('')
   const [fxCategory, setFxCategory] = useState<EffectCategory | 'all' | 'fav'>('all')
@@ -414,6 +492,33 @@ export function MediaPanel() {
     if (!q) return assets
     return assets.filter((a) => a.name.toLowerCase().includes(q))
   }, [assets, assetQuery])
+
+  const sortedAssets = useMemo(() => {
+    const list = [...visibleAssets]
+    if (assetSort === 'name') list.sort((a, b) => a.name.localeCompare(b.name, 'tr'))
+    else if (assetSort === 'kind') list.sort((a, b) => (KIND_ORDER[a.kind] ?? 9) - (KIND_ORDER[b.kind] ?? 9))
+    else if (assetSort === 'duration') list.sort((a, b) => (b.duration || 0) - (a.duration || 0))
+    return list
+  }, [visibleAssets, assetSort])
+
+  const changeAssetView = (v: AssetView) => {
+    setAssetView(v)
+    try {
+      localStorage.setItem(ASSET_VIEW_KEY, v)
+    } catch {
+      // yoksay
+    }
+  }
+
+  const changeAssetSort = (v: string) => {
+    const next = (v === 'name' || v === 'kind' || v === 'duration' ? v : 'recent') as AssetSort
+    setAssetSort(next)
+    try {
+      localStorage.setItem(ASSET_SORT_KEY, next)
+    } catch {
+      // yoksay
+    }
+  }
 
   const addFiles = async (files: File[]) => {
     if (!files.length) return
@@ -557,49 +662,71 @@ export function MediaPanel() {
         ? selectedClip?.transitionOut
         : selectedClip?.transitionIn
 
+  if (leftCollapsed) {
+    return (
+      <aside className="left-panel ep-left-rail is-collapsed" data-panel="media" aria-label="Medya paneli (daraltılmış)">
+        <IconButton
+          label="Medya panelini genişlet"
+          title="Medya panelini genişlet"
+          className="ep-rail-expand"
+          onClick={() => setLeftCollapsed(false)}
+        >
+          <PanelLeftOpen size={16} />
+        </IconButton>
+        <div className="ep-rail-tabs" role="tablist" aria-orientation="vertical" aria-label="Sol panel sekmeleri">
+          {LEFT_TABS.map(({ id, label, title, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              className={tab === id ? 'active' : ''}
+              title={`${title} — genişlet`}
+              onClick={() => {
+                setTab(id)
+                setLeftCollapsed(false)
+              }}
+            >
+              <Icon size={16} />
+              <span className="ep-rail-label">{label}</span>
+            </button>
+          ))}
+        </div>
+      </aside>
+    )
+  }
+
   return (
-    <aside className="left-panel" data-panel="media">
-      <div className="panel-tabs icon-tabs">
-        <button type="button" className={tab === 'media' ? 'active' : ''} onClick={() => setTab('media')} title="Medya">
-          <Film size={15} />
-          <span>Medya</span>
-        </button>
-        <button type="button" className={tab === 'effects' ? 'active' : ''} onClick={() => setTab('effects')} title="Efektler">
-          <Sparkles size={15} />
-          <span>Efekt</span>
-        </button>
-        <button
-          type="button"
-          className={tab === 'transitions' ? 'active' : ''}
-          onClick={() => setTab('transitions')}
-          title="Geçişler"
+    <aside className="left-panel ep-left-panel" data-panel="media">
+      <div className="panel-tabs icon-tabs ep-panel-tabs" role="tablist" aria-label="Sol panel sekmeleri">
+        {LEFT_TABS.map(({ id, label, title, Icon }) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            className={tab === id ? 'active' : ''}
+            onClick={() => setTab(id)}
+            title={title}
+          >
+            <Icon size={15} />
+            <span>{label}</span>
+          </button>
+        ))}
+        <IconButton
+          label="Paneli daralt"
+          title="Paneli daralt"
+          className="ep-tab-collapse"
+          onClick={() => setLeftCollapsed(true)}
         >
-          <Wand2 size={15} />
-          <span>Geçiş</span>
-        </button>
-        <button type="button" className={tab === 'text' ? 'active' : ''} onClick={() => setTab('text')} title="Yazı">
-          <Type size={15} />
-          <span>Yazı</span>
-        </button>
-        <button type="button" className={tab === 'sfx' ? 'active' : ''} onClick={() => setTab('sfx')} title="SFX / Ses Efektleri">
-          <Volume2 size={15} />
-          <span>SFX</span>
-        </button>
-        <button
-          type="button"
-          className={tab === 'library' ? 'active' : ''}
-          onClick={() => setTab('library')}
-          title="Kütüphane"
-        >
-          <Layers size={15} />
-          <span>Kitaplık</span>
-        </button>
+          <PanelLeftClose size={14} />
+        </IconButton>
       </div>
 
       {tab === 'media' ? (
-        <div className="panel-body">
+        <div className="panel-body ep-media-body">
           <div
-            className={`import-zone ${dragOver ? 'over' : ''}`}
+            className={`import-zone ep-import ${dragOver ? 'over' : ''}`}
             onDragOver={(e) => {
               e.preventDefault()
               setDragOver(true)
@@ -634,10 +761,10 @@ export function MediaPanel() {
               }
             }}
           >
-            <div className="import-icon">{busy ? <Loader2 className="spin" size={20} /> : <Upload size={20} />}</div>
-            <div>
+            <div className="import-icon">{busy ? <Loader2 className="spin" size={16} /> : <Upload size={16} />}</div>
+            <div className="ep-import-text">
               <strong>{busy ? 'İçe aktarılıyor…' : 'Medya İçe Aktar'}</strong>
-              <span>Dosyaları buraya bırak</span>
+              <span>veya dosyaları buraya bırak</span>
             </div>
           </div>
 
@@ -653,13 +780,14 @@ export function MediaPanel() {
             }}
           />
 
-          <div className="panel-search">
+          <div className="panel-search ep-media-search">
             <Search size={13} />
             <input
               value={assetQuery}
               onChange={(e) => setAssetQuery(e.target.value)}
               placeholder="Medyada ara…"
               spellCheck={false}
+              aria-label="Medyada ara"
             />
             {assetQuery ? (
               <button type="button" onClick={() => setAssetQuery('')} aria-label="Temizle">
@@ -668,22 +796,57 @@ export function MediaPanel() {
             ) : null}
           </div>
 
-          <div className="panel-subhead">
+          <div className="ep-media-toolbar">
+            <Select
+              className="ep-media-sort"
+              value={assetSort}
+              options={[
+                { value: 'recent', label: 'Son eklenen' },
+                { value: 'name', label: 'Ad (A–Z)' },
+                { value: 'kind', label: 'Tür' },
+                { value: 'duration', label: 'Süre' },
+              ]}
+              onChange={changeAssetSort}
+              ariaLabel="Medyayı sırala"
+            />
+            <div className="ep-view-toggle" role="group" aria-label="Medya görünümü">
+              <IconButton
+                size="sm"
+                label="Izgara görünümü"
+                title="Izgara görünümü"
+                active={assetView === 'grid'}
+                onClick={() => changeAssetView('grid')}
+              >
+                <LayoutGrid size={14} />
+              </IconButton>
+              <IconButton
+                size="sm"
+                label="Liste görünümü"
+                title="Liste görünümü"
+                active={assetView === 'list'}
+                onClick={() => changeAssetView('list')}
+              >
+                <List size={14} />
+              </IconButton>
+            </div>
+          </div>
+
+          <div className="panel-subhead ep-media-subhead">
             <span>Medya Kütüphanesi</span>
             <span className="count">{assets.length}</span>
           </div>
 
-          <div className="asset-list">
+          <div className={`asset-list ep-asset-list is-${assetView}`}>
             {assets.length === 0 ? (
-              <div className="panel-empty">
+              <div className="panel-empty ep-panel-empty">
                 <Film size={22} />
                 <p>Henüz medya yok</p>
                 <span>Video, ses veya görsel ekle</span>
               </div>
-            ) : visibleAssets.length === 0 ? (
+            ) : sortedAssets.length === 0 ? (
               <div className="empty-hint-inline">Sonuç bulunamadı</div>
             ) : (
-              visibleAssets.map((a) => <AssetRow key={a.id} id={a.id} />)
+              sortedAssets.map((a) => <AssetRow key={a.id} id={a.id} view={assetView} />)
             )}
           </div>
         </div>

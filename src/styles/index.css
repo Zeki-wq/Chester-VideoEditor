@@ -1,8 +1,12 @@
 @layer reset, tokens, legacy, base, primitives, layout, features, themes, overrides;
 
-@import './tokens.css' layer(tokens);
+@import './tokens.css';
 @import '../styles.css' layer(legacy);
 @import '../chrome.css' layer(legacy);
 @import './base.css';
 @import './primitives.css';
 @import './home.css';
+@import './shell.css';
+@import './media.css';
+@import './preview.css';
+@import './inspector.css';

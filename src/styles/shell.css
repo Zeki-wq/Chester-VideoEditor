@@ -1,0 +1,919 @@
+/* ==================================================================
+   Chester 3.4 — editör kabuğu (Faz 3)
+   Topbar 44px, panel genişlikleri, resizer'lar, daraltılmış raylar.
+   @layer layout — legacy + primitives sonrası, yüzey kuralları burada.
+   ================================================================== */
+
+@layer layout {
+  /* ---------- app iskeleti ---------- */
+  .app {
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface-0);
+    color: var(--text-1);
+  }
+  .app-body {
+    flex: 1 1 auto;
+    display: flex;
+    min-height: 0;
+    min-width: 0;
+    position: relative;
+  }
+
+  /* ---------- panel resizer ---------- */
+  .ep-resizer {
+    flex: none;
+    width: 6px;
+    margin: 0 -3px;
+    position: relative;
+    z-index: 14;
+    cursor: col-resize;
+    background: transparent;
+    touch-action: none;
+    outline: none;
+  }
+  .ep-resizer::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 2.5px;
+    width: 1px;
+    background: transparent;
+    transition:
+      background var(--dur-1) var(--ease-out),
+      width var(--dur-1) var(--ease-out),
+      left var(--dur-1) var(--ease-out);
+  }
+  .ep-resizer:hover::before,
+  .ep-resizer:focus-visible::before,
+  body.is-resizing-ep .ep-resizer::before {
+    left: 2px;
+    width: 2px;
+    background: var(--accent);
+  }
+  .ep-resizer:focus-visible {
+    outline: none;
+  }
+  body.is-resizing-ep,
+  body.is-resizing-ep * {
+    cursor: col-resize !important;
+    user-select: none !important;
+  }
+  .app[data-maximized] .ep-resizer {
+    display: none;
+  }
+
+  /* ---------- topbar (44px) ---------- */
+  .topbar.ep-topbar {
+    height: var(--topbar-h);
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 10px;
+    background: var(--surface-1);
+    border-bottom: 1px solid var(--border-1);
+    box-shadow: none;
+    position: relative;
+    z-index: 30;
+    min-width: 0;
+  }
+  .ep-topbar .icon-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-sm);
+    color: var(--text-2);
+  }
+  .ep-topbar .icon-btn:hover:not(:disabled) {
+    background: var(--hover-strong);
+    color: var(--text-1);
+  }
+  .ep-topbar .icon-btn.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .ep-topbar-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .ep-topbar .ep-logo {
+    width: 24px;
+    height: 24px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    border-radius: 6px;
+    background: var(--surface-2);
+    border: 1px solid var(--border-1);
+    color: var(--accent);
+  }
+  .ep-brand-name {
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    color: var(--text-1);
+    white-space: nowrap;
+  }
+  .ep-topbar-slash {
+    color: var(--text-3);
+    font-size: 12px;
+    margin: 0 -2px;
+    user-select: none;
+  }
+  .ep-topbar .ep-project-name {
+    flex: 0 1 164px;
+    width: 164px;
+    min-width: 72px;
+    height: 28px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-1);
+    font-size: 12px;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    transition:
+      background var(--dur-1) var(--ease-out),
+      border-color var(--dur-1) var(--ease-out);
+  }
+  .ep-topbar .ep-project-name:hover {
+    background: var(--hover);
+    border-color: var(--border-1);
+  }
+  .ep-topbar .ep-project-name:focus {
+    outline: none;
+    background: var(--surface-2);
+    border-color: var(--accent-line);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+    color: var(--text-1);
+  }
+  .ep-save-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10px;
+    color: var(--text-3);
+    white-space: nowrap;
+    flex: none;
+    min-width: 0;
+  }
+  .ep-save-state i {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex: none;
+    background: var(--text-3);
+  }
+  .ep-save-state.tone-saved i {
+    background: var(--ok);
+  }
+  .ep-save-state.tone-saved {
+    color: color-mix(in srgb, var(--ok) 80%, var(--text-2));
+  }
+  .ep-save-state.tone-saving i {
+    background: var(--accent);
+    animation: epPulse 0.9s ease-in-out infinite;
+  }
+  .ep-save-state.tone-saving {
+    color: var(--text-2);
+  }
+  .ep-save-state.tone-error i {
+    background: var(--danger);
+  }
+  .ep-save-state.tone-error {
+    color: var(--danger);
+  }
+  @keyframes epPulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.35;
+    }
+  }
+
+  .ep-topbar-center {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .workspace-switch.ep-mode {
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    padding: 2px;
+    gap: 1px;
+    flex: none;
+    background: var(--surface-2);
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-sm);
+  }
+  .ep-mode button {
+    height: 22px;
+    padding: 0 9px;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--text-3);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    line-height: 1;
+    transition:
+      background var(--dur-1) var(--ease-out),
+      color var(--dur-1) var(--ease-out);
+  }
+  .ep-mode button:hover {
+    color: var(--text-1);
+    background: transparent;
+  }
+  .ep-mode button.active {
+    background: var(--surface-3);
+    color: var(--text-1);
+    box-shadow: inset 0 0 0 1px var(--border-2);
+  }
+
+  .ep-aspect {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: none;
+    min-width: 0;
+  }
+  .ep-aspect-cap {
+    font-size: 10px;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .ep-aspect-select {
+    width: 142px;
+    flex: none;
+  }
+  .ep-aspect-select .ui-select-btn {
+    height: 28px;
+    padding: 0 6px 0 8px;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    background: var(--surface-2);
+  }
+  .ep-aspect-select .ui-select-value {
+    white-space: nowrap;
+    text-overflow: clip;
+  }
+  .reframe-btn.ep-reframe {
+    height: 28px;
+    margin-left: 0;
+    padding: 0 9px;
+    flex: none;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--info);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    transition:
+      background var(--dur-1) var(--ease-out),
+      border-color var(--dur-1) var(--ease-out),
+      color var(--dur-1) var(--ease-out);
+  }
+  .reframe-btn.ep-reframe:hover {
+    background: var(--hover-strong);
+    border-color: var(--border-2);
+    color: var(--text-1);
+  }
+  .ep-reframe-short {
+    display: none;
+  }
+
+  .ep-topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    min-width: 0;
+  }
+  .ep-topbar-sep {
+    width: 1px;
+    height: 18px;
+    background: var(--border-1);
+    margin: 0 3px;
+    flex: none;
+  }
+  .ep-cmd-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 7px 0 8px;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-sm);
+    background: var(--surface-inset);
+    color: var(--text-2);
+    font-size: 11px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background var(--dur-1) var(--ease-out),
+      border-color var(--dur-1) var(--ease-out),
+      color var(--dur-1) var(--ease-out);
+  }
+  .ep-cmd-btn:hover {
+    background: var(--surface-2);
+    border-color: var(--border-2);
+    color: var(--text-1);
+  }
+  .ep-cmd-btn .ui-kbd {
+    font-size: 9px;
+    padding: 1px 4px;
+    background: transparent;
+    border-color: var(--border-1);
+    color: var(--text-3);
+  }
+  .ep-inline-tools {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .ep-inline-tools .icon-btn.active {
+    color: var(--ok);
+    background: var(--ok-soft);
+  }
+  .ep-more-wrap {
+    display: none;
+    align-items: center;
+  }
+  .ep-window-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 7px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-2);
+    font-size: 11px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background var(--dur-1) var(--ease-out),
+      border-color var(--dur-1) var(--ease-out),
+      color var(--dur-1) var(--ease-out);
+  }
+  .ep-window-btn:hover {
+    background: var(--hover-strong);
+    color: var(--text-1);
+  }
+  .ep-window-btn.active {
+    background: var(--surface-2);
+    border-color: var(--border-1);
+    color: var(--text-1);
+  }
+  .ep-topbar .theme-picker-btn {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    justify-content: center;
+    gap: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-2);
+  }
+  .ep-topbar .theme-picker-btn svg {
+    display: none;
+  }
+  .ep-topbar .theme-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px var(--border-2);
+  }
+  .ep-topbar .theme-picker-btn:hover,
+  .ep-topbar .theme-picker-btn.open {
+    background: var(--hover-strong);
+    border-color: transparent;
+    color: var(--text-1);
+  }
+  .ep-topbar .update-badge {
+    height: 28px;
+    min-width: 28px;
+    padding: 0 7px;
+    gap: 5px;
+    justify-content: center;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-3);
+    font-size: 9.5px;
+    letter-spacing: 0.01em;
+  }
+  .ep-topbar .update-badge:hover {
+    background: var(--hover-strong);
+    border-color: transparent;
+    color: var(--text-1);
+  }
+  .ep-topbar .update-badge.hot {
+    background: var(--accent-soft);
+    border-color: var(--accent-line);
+    color: var(--accent);
+  }
+  .ep-topbar .update-badge.ready {
+    background: var(--ok-soft);
+    border-color: var(--ok);
+    color: var(--ok);
+  }
+  .export-btn.ep-export-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 11px;
+    margin-left: 2px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.005em;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background var(--dur-1) var(--ease-out),
+      transform var(--dur-1) var(--ease-out);
+  }
+  .export-btn.ep-export-btn:hover {
+    background: var(--accent-hover);
+    filter: none;
+  }
+  .export-btn.ep-export-btn:active {
+    background: var(--accent-pressed);
+    transform: translateY(1px);
+  }
+  .ep-export-btn .ui-kbd {
+    background: color-mix(in srgb, var(--on-accent) 16%, transparent);
+    border-color: color-mix(in srgb, var(--on-accent) 22%, transparent);
+    color: inherit;
+    font-size: 9px;
+    padding: 1px 4px;
+    opacity: 0.78;
+  }
+
+  /* ---------- sol panel kabuğu ---------- */
+  .left-panel.ep-left-panel,
+  .left-panel.ep-left-rail {
+    width: var(--ep-left-w, var(--left-panel-w));
+    flex: none;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface-1);
+    border-right: 1px solid var(--border-1);
+  }
+  .left-panel.ep-left-rail.is-collapsed {
+    width: 44px;
+    align-items: center;
+    padding: 8px 0;
+    gap: 10px;
+    background: var(--surface-1);
+  }
+  .ep-rail-expand {
+    flex: none;
+    width: 28px;
+    height: 28px;
+  }
+  .ep-rail-tabs {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+  }
+  .ep-rail-tabs button {
+    position: relative;
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-3);
+    cursor: pointer;
+    transition:
+      background var(--dur-1) var(--ease-out),
+      color var(--dur-1) var(--ease-out);
+  }
+  .ep-rail-tabs button:hover {
+    background: var(--hover-strong);
+    color: var(--text-1);
+  }
+  .ep-rail-tabs button.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .ep-rail-tabs button.active::before {
+    content: '';
+    position: absolute;
+    left: -5px;
+    top: 8px;
+    bottom: 8px;
+    width: 2px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+  .ep-rail-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .panel-tabs.ep-panel-tabs {
+    height: 40px;
+    flex: none;
+    display: flex;
+    align-items: stretch;
+    gap: 0;
+    padding: 0 4px;
+    border-bottom: 1px solid var(--border-1);
+    background: var(--surface-1);
+  }
+  .ep-panel-tabs button:not(.icon-btn) {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 100%;
+    padding: 0 1px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--text-3);
+    font-size: 9px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    line-height: 1;
+    white-space: nowrap;
+    box-shadow: none;
+    transition: color var(--dur-1) var(--ease-out);
+  }
+  .ep-panel-tabs button:not(.icon-btn) svg {
+    flex: none;
+    color: currentColor;
+    opacity: 0.9;
+  }
+  .ep-panel-tabs button:not(.icon-btn):hover {
+    background: transparent;
+    color: var(--text-1);
+  }
+  .ep-panel-tabs button:not(.icon-btn).active {
+    background: transparent;
+    color: var(--text-1);
+    box-shadow: none;
+  }
+  .ep-panel-tabs button:not(.icon-btn).active svg {
+    color: var(--accent);
+    opacity: 1;
+  }
+  .ep-panel-tabs button:not(.icon-btn).active::after {
+    content: '';
+    position: absolute;
+    left: 7px;
+    right: 7px;
+    bottom: 0;
+    height: 2px;
+    border-radius: 2px 2px 0 0;
+    background: var(--accent);
+  }
+  .ep-panel-tabs .ep-tab-collapse {
+    flex: none;
+    align-self: center;
+    width: 24px;
+    height: 24px;
+    min-width: 24px;
+    margin-left: 2px;
+    border-radius: var(--radius-sm);
+    color: var(--text-3);
+  }
+  .ep-panel-tabs .ep-tab-collapse:hover {
+    background: var(--hover-strong);
+    color: var(--text-1);
+  }
+
+  /* ---------- inspector kabuğu ---------- */
+  .inspector.ep-inspector {
+    width: var(--ep-right-w, var(--right-panel-w));
+    flex: none;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--surface-1);
+    border-left: 1px solid var(--border-1);
+  }
+  .inspector.ep-inspector.is-collapsed {
+    width: 44px;
+    align-items: center;
+    padding: 8px 0;
+    gap: 10px;
+  }
+  .ep-insp-rail-expand {
+    flex: none;
+    width: 28px;
+    height: 28px;
+  }
+  .ep-insp-rail-label {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--text-3);
+    user-select: none;
+  }
+  .ep-insp-head {
+    height: 34px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 6px 0 12px;
+    border-bottom: 1px solid var(--border-1);
+    background: var(--surface-1);
+  }
+  .ep-insp-head-title {
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--text-2);
+  }
+  .ep-insp-head-meta {
+    flex: 1;
+    min-width: 0;
+    font-size: 10px;
+    color: var(--text-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ep-insp-head .icon-btn {
+    width: 24px;
+    height: 24px;
+    flex: none;
+    color: var(--text-3);
+  }
+  .ep-insp-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  /* ---------- drawer (kaynak / geçmiş / işaretçiler) ---------- */
+  .drawer-host {
+    width: 300px;
+    flex: none;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface-1);
+    border-left: 1px solid var(--border-1);
+  }
+  .drawer-head {
+    height: 40px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 0 6px 0 8px;
+    border-bottom: 1px solid var(--border-1);
+    background: var(--surface-1);
+  }
+  .drawer-tabs {
+    display: flex;
+    gap: 2px;
+    min-width: 0;
+    overflow-x: auto;
+  }
+  .drawer-tabs button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-3);
+    font-size: 11px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .drawer-tabs button:hover {
+    background: var(--hover-strong);
+    color: var(--text-1);
+  }
+  .drawer-tabs button.active {
+    background: var(--accent-soft);
+    border-color: var(--accent-line);
+    color: var(--accent);
+  }
+  .drawer-close {
+    width: 26px;
+    height: 26px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-2);
+    cursor: pointer;
+  }
+  .drawer-close:hover {
+    background: var(--hover-strong);
+    color: var(--text-1);
+  }
+  .drawer-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 12px;
+  }
+
+  /* ---------- kurtarma / autosave ---------- */
+  .recovery-bar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    font-size: 11.5px;
+    color: var(--text-1);
+    background: var(--warn-soft);
+    border-bottom: 1px solid var(--warn-line);
+  }
+  .recovery-bar.warn {
+    background: var(--danger-soft);
+    border-bottom-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  }
+  .recovery-bar span {
+    flex: 1;
+    min-width: 0;
+  }
+  .recovery-bar button {
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--border-2);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    color: var(--text-1);
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .recovery-bar button:hover {
+    background: var(--surface-3);
+    border-color: var(--border-2);
+    color: var(--text-1);
+  }
+  .recovery-bar button.recovery-primary {
+    background: var(--accent);
+    border-color: transparent;
+    color: var(--on-accent);
+    font-weight: 600;
+  }
+  .recovery-bar button.recovery-primary:hover {
+    background: var(--accent-hover);
+    color: var(--on-accent);
+  }
+
+  /* ---------- responsive topbar ---------- */
+  @media (max-width: 1399px) {
+    .ep-export-btn .ui-kbd {
+      display: none;
+    }
+  }
+  @media (max-width: 1279px) {
+    .ep-brand-name,
+    .ep-topbar-slash {
+      display: none;
+    }
+    .ep-topbar-left {
+      gap: 4px;
+    }
+    .ep-topbar .ep-project-name {
+      flex-basis: 140px;
+      width: 140px;
+    }
+    .ep-inline-tools .ep-tool-ai,
+    .ep-inline-tools .ep-tool-help,
+    .ep-inline-tools .ep-tool-open,
+    .ep-inline-tools .ep-tool-save {
+      display: none;
+    }
+    .ep-inline-tools .ep-topbar-sep {
+      display: none;
+    }
+    .ep-more-wrap {
+      display: flex;
+    }
+    .ep-window-label {
+      display: none;
+    }
+    .ep-window-btn {
+      width: 28px;
+      padding: 0;
+      justify-content: center;
+    }
+    .ep-cmd-btn {
+      width: 28px;
+      padding: 0;
+      justify-content: center;
+    }
+    .ep-cmd-label,
+    .ep-cmd-btn .ui-kbd {
+      display: none;
+    }
+    .ep-reframe-full {
+      display: none;
+    }
+    .ep-reframe-short {
+      display: inline;
+    }
+    .ep-aspect-cap {
+      display: none;
+    }
+    .ep-aspect-select {
+      width: 126px;
+    }
+    .ep-topbar .update-badge {
+      width: 28px;
+      padding: 0;
+    }
+    .ep-topbar .update-badge span {
+      display: none;
+    }
+    .ep-export-btn {
+      padding: 0 10px;
+    }
+  }
+  @media (max-width: 1179px) {
+    .ep-topbar {
+      gap: 5px;
+      padding: 0 8px;
+    }
+    .ep-topbar-center {
+      gap: 4px;
+    }
+    .ep-topbar .ep-project-name {
+      flex-basis: 112px;
+      width: 112px;
+    }
+    .ep-save-text {
+      display: none;
+    }
+    .ep-aspect-select {
+      width: 116px;
+    }
+    .ep-aspect-select .ui-select-btn {
+      padding: 0 4px 0 6px;
+      font-size: 10px;
+    }
+    .ep-mode button {
+      padding: 0 7px;
+    }
+  }
+}

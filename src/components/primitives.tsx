@@ -808,6 +808,11 @@ export function CollapsibleSection({
   useEffect(() => {
     setCollapsed(readCollapsed(storageKey, defaultOpen))
   }, [storageKey, defaultOpen])
+  useEffect(() => {
+    const onReset = () => setCollapsed(readCollapsed(storageKey, defaultOpen))
+    window.addEventListener('chester:layout-reset', onReset)
+    return () => window.removeEventListener('chester:layout-reset', onReset)
+  }, [storageKey, defaultOpen])
   const toggle = () => {
     setCollapsed((v) => {
       const next = !v

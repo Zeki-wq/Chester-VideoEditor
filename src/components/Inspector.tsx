@@ -7,6 +7,8 @@ import {
   FlipHorizontal2,
   FlipVertical2,
   Gauge,
+  PanelRightClose,
+  PanelRightOpen,
   Plus,
   RotateCcw,
   SlidersHorizontal,
@@ -16,6 +18,7 @@ import {
   Wand2,
 } from 'lucide-react'
 import { useEditor } from '../store'
+import { useLayout } from '../lib/layout'
 import { useLiveHistory } from '../lib/useLiveHistory'
 import {
   DEFAULT_AUDIO_FX,
@@ -1868,15 +1871,56 @@ function ProjectInspector() {
     { label: '4:5', w: 1080, h: 1350 },
     { label: '21:9', w: 2560, h: 1080 },
   ]
+  const ratioGcd = (() => {
+    let a = Math.abs(Math.round(project.width))
+    let b = Math.abs(Math.round(project.height))
+    while (b) {
+      const t = b
+      b = a % b
+      a = t
+    }
+    return a || 1
+  })()
 
   return (
-    <div className="inspector-body">
+    <div className="inspector-body ep-insp-body">
       <div className="inspector-title">
         <div>
           <h3>Proje Ayarları</h3>
           <span>
             {project.clips.length} klip · {formatTime(projectDuration(project))}
           </span>
+        </div>
+      </div>
+
+      <div className="ep-proj-summary" aria-label="Proje özeti">
+        <div>
+          <span>Çözünürlük</span>
+          <strong>
+            {project.width}×{project.height}
+          </strong>
+        </div>
+        <div>
+          <span>Oran</span>
+          <strong>
+            {Math.round(project.width / ratioGcd)}:{Math.round(project.height / ratioGcd)}
+          </strong>
+        </div>
+        <div>
+          <span>Kare hızı</span>
+          <strong>{project.fps} fps</strong>
+        </div>
+        <div>
+          <span>Süre</span>
+          <strong>{formatTime(projectDuration(project), true, project.fps)}</strong>
+        </div>
+        <div>
+          <span>Klip</span>
+          <strong>{project.clips.length}</strong>
+        </div>
+        <div>
+          <span>Kanal</span>
+          <strong>{project.tracks.length}</strong>
         </div>
       </div>
 
@@ -2189,52 +2233,89 @@ function BrandKitSection() {
 export function Inspector() {
   const selected = useEditor((s) => s.selected)
   const project = useEditor((s) => s.project)
+  const rightCollapsed = useLayout((s) => s.rightCollapsed)
+  const setRightCollapsed = useLayout((s) => s.setRightCollapsed)
   const clips = project.clips.filter((c) => selected.includes(c.id))
 
+  if (rightCollapsed) {
+    return (
+      <aside className="inspector ep-inspector is-collapsed" data-panel="inspector" aria-label="Denetçi (daraltılmış)">
+        <IconButton
+          label="Denetçiyi genişlet"
+          title="Denetçiyi genişlet"
+          className="ep-insp-rail-expand"
+          onClick={() => setRightCollapsed(false)}
+        >
+          <PanelRightOpen size={16} />
+        </IconButton>
+        <span className="ep-insp-rail-label" aria-hidden>
+          Denetçi
+        </span>
+      </aside>
+    )
+  }
+
+  const kindLabel = clips.length === 1 ? 'Klip' : clips.length > 1 ? `${clips.length} klip` : 'Proje'
+
   return (
-    <aside className="inspector" data-panel="inspector">
-      {clips.length === 1 ? <ClipInspector clip={clips[0]} /> : null}
-      {clips.length > 1 ? (
-        <div className="inspector-body">
-          <div className="inspector-title">
-            <div>
-              <h3>{clips.length} klip seçili</h3>
-              <span>Toplu işlem</span>
+    <aside className="inspector ep-inspector" data-panel="inspector">
+      <div className="ep-insp-head">
+        <span className="ep-insp-head-title">Denetçi</span>
+        <span className="ep-insp-head-meta">{kindLabel}</span>
+        <IconButton
+          size="sm"
+          label="Denetçiyi daralt"
+          title="Denetçiyi daralt"
+          className="ep-insp-collapse"
+          onClick={() => setRightCollapsed(true)}
+        >
+          <PanelRightClose size={14} />
+        </IconButton>
+      </div>
+      <div className="ep-insp-scroll">
+        {clips.length === 1 ? <ClipInspector clip={clips[0]} /> : null}
+        {clips.length > 1 ? (
+          <div className="inspector-body">
+            <div className="inspector-title">
+              <div>
+                <h3>{clips.length} klip seçili</h3>
+                <span>Toplu işlem</span>
+              </div>
             </div>
+            <Section title="Toplu">
+              <Slider
+                label="Opaklık"
+                value={clips[0].opacity}
+                min={0}
+                max={1}
+                step={0.01}
+                onChange={(v) => useEditor.getState().updateClips(selected, { opacity: v })}
+                format={(v) => `${Math.round(v * 100)}%`}
+              />
+              <Slider
+                label="Ses"
+                value={clips[0].volume}
+                min={0}
+                max={2}
+                step={0.01}
+                onChange={(v) => useEditor.getState().updateClips(selected, { volume: v })}
+                format={(v) => `${Math.round(v * 100)}%`}
+              />
+              <div className="field-row">
+                <Button onClick={() => useEditor.getState().applyTransition('both', 'fade', 0.6)}>Fade geçiş</Button>
+                <Button onClick={() => useEditor.getState().addEffect('glow')}>Parlama</Button>
+              </div>
+            </Section>
+            <Button className="wide" onClick={() => useEditor.getState().rippleDeleteSelected()}>
+              Sil — boşluğu kapat
+            </Button>
+            <Button variant="danger" className="wide" onClick={() => useEditor.getState().deleteSelected()}>
+              Sil — boşluk kalsın
+            </Button>
           </div>
-          <Section title="Toplu">
-            <Slider
-              label="Opaklık"
-              value={clips[0].opacity}
-              min={0}
-              max={1}
-              step={0.01}
-              onChange={(v) => useEditor.getState().updateClips(selected, { opacity: v })}
-              format={(v) => `${Math.round(v * 100)}%`}
-            />
-            <Slider
-              label="Ses"
-              value={clips[0].volume}
-              min={0}
-              max={2}
-              step={0.01}
-              onChange={(v) => useEditor.getState().updateClips(selected, { volume: v })}
-              format={(v) => `${Math.round(v * 100)}%`}
-            />
-            <div className="field-row">
-              <Button onClick={() => useEditor.getState().applyTransition('both', 'fade', 0.6)}>Fade geçiş</Button>
-              <Button onClick={() => useEditor.getState().addEffect('glow')}>Parlama</Button>
-            </div>
-          </Section>
-          <Button className="wide" onClick={() => useEditor.getState().rippleDeleteSelected()}>
-            Sil — boşluğu kapat
-          </Button>
-          <Button variant="danger" className="wide" onClick={() => useEditor.getState().deleteSelected()}>
-            Sil — boşluk kalsın
-          </Button>
-        </div>
-      ) : null}
-      {clips.length === 0 ? <ProjectInspector /> : null}
+        ) : null}
+        {clips.length === 0 ? <ProjectInspector /> : null}
+      </div>
     </aside>
   )
 }

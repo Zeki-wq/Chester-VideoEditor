@@ -655,6 +655,7 @@ interface EditorState {
   lastHistoryAt: number
   autosavePending: AutosaveSnapshot | null
   autosaveAt: number | null
+  saveStatus: 'idle' | 'saving' | 'saved' | 'error'
   hoverPreview: HoverPreview | null
   customPresets: CustomChainPreset[]
   previewScale: PreviewScale
@@ -864,6 +865,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   lastHistoryAt: 0,
   autosavePending: readAutosave(),
   autosaveAt: null,
+  saveStatus: 'idle',
   hoverPreview: null,
   customPresets: loadCustomPresets(),
   previewScale: loadPreviewScale(),
@@ -2825,16 +2827,27 @@ export const useEditor = create<EditorState>((set, get) => ({
     const { project, assets } = get()
     flushAutosave()
     const synced = syncProjectSequences(project)
-    const file = await bridge.saveProject(JSON.stringify(serializeProject(synced, assets), null, 2))
+    set({ saveStatus: 'saving' })
+    let file: string | null = null
+    try {
+      file = await bridge.saveProject(JSON.stringify(serializeProject(synced, assets), null, 2))
+    } catch {
+      set({ saveStatus: 'error' })
+      get().notify('Proje kaydedilemedi')
+      return null
+    }
     if (file) {
       clearAutosave()
       const stat = bridge.fileStat ? await bridge.fileStat(file).catch(() => null) : null
       set({
         autosavePending: null,
         autosaveAt: Date.now(),
+        saveStatus: 'saved',
         recents: trackProjectRecent(file, synced, assets, stat?.size),
       })
       get().notify('Proje kaydedildi')
+    } else {
+      set({ saveStatus: 'idle' })
     }
     return file
   },
