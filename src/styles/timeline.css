@@ -1,0 +1,1330 @@
+/* ==================================================================
+   Chester 3.4 "Studio Grade" — zaman çizelgesi (Faz 4)
+   34px tek satır dock (sekanslar + araçlar + zoom + görünüm),
+   24px cetvel, 36px kanal satırı, düz düşük doygunluklu klipler.
+   @layer layout — legacy + primitives sonrası.
+   ================================================================== */
+
+@layer layout {
+  .timeline {
+    background: var(--bg2);
+    border-top: 1px solid var(--border-2);
+    box-shadow: none;
+    min-height: 220px;
+  }
+  .timeline.is-mixer {
+    background: var(--surface-0);
+  }
+  .tl-resize-handle::after {
+    top: 2px;
+    width: 44px;
+    height: 2px;
+    border-radius: 2px;
+    background: transparent;
+  }
+  .tl-resize-handle:hover::after,
+  .timeline.is-resizing .tl-resize-handle::after {
+    background: var(--accent-line);
+  }
+
+  /* ---------- tek satır dock ---------- */
+  .tl-toolbar.ep-tl-toolbar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+    height: 34px;
+    min-height: 34px;
+    padding: 0 8px 0 6px;
+    background: var(--bg2);
+    border-bottom: 1px solid var(--border-1);
+    overflow: hidden;
+  }
+  .timeline.is-mixer .ep-tl-toolbar > .ep-tl-bar-sep {
+    margin-left: auto;
+  }
+  .ep-tl-bar-sep {
+    flex: none;
+    width: 1px;
+    height: 16px;
+    margin: 0 1px;
+    background: var(--border-1);
+  }
+  .ep-tl-toolbar .seq-tabs.ep-seq-tabs {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 30%;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  .ep-seq-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .ep-seq-tabs .seq-tab {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    height: 24px;
+    padding: 0 2px 0 7px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    transition:
+      background var(--dur-1) var(--ease-out),
+      border-color var(--dur-1) var(--ease-out);
+  }
+  .ep-seq-tabs .seq-tab:hover {
+    background: var(--hover);
+  }
+  .ep-seq-tabs .seq-tab.active {
+    background: var(--surface-1);
+    border-color: var(--border-2);
+  }
+  .ep-seq-tabs .seq-tab-btn {
+    padding: 0 3px;
+    border: 0;
+    background: transparent;
+    color: var(--text-3);
+    font-family: var(--font-sans);
+    font-size: 10.5px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .ep-seq-tabs .seq-tab:hover .seq-tab-btn,
+  .ep-seq-tabs .seq-tab.active .seq-tab-btn {
+    color: var(--text-1);
+  }
+  .ep-seq-tabs .seq-tab-act {
+    display: inline-grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--text-3);
+    font-size: 11px;
+    line-height: 1;
+    opacity: 0.55;
+    cursor: pointer;
+    transition:
+      opacity var(--dur-1) var(--ease-out),
+      background var(--dur-1) var(--ease-out),
+      color var(--dur-1) var(--ease-out);
+  }
+  .ep-seq-tabs .seq-tab:hover .seq-tab-act,
+  .ep-seq-tabs .seq-tab.active .seq-tab-act {
+    opacity: 1;
+  }
+  .ep-seq-tabs .seq-tab-act:hover {
+    background: var(--surface-2);
+    color: var(--text-1);
+  }
+  .ep-seq-tabs .seq-tab-act.danger:hover {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+  .ep-seq-tabs .seq-rename-input {
+    width: 96px;
+    height: 20px;
+    padding: 0 5px;
+    border: 1px solid var(--accent-line);
+    border-radius: var(--radius-xs);
+    background: var(--surface-0);
+    color: var(--text-1);
+    font-family: var(--font-sans);
+    font-size: 10.5px;
+    outline: 0;
+  }
+
+  .seq-add-btn.ep-seq-add {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-2);
+    font-family: var(--font-sans);
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background var(--dur-1) var(--ease-out),
+      border-color var(--dur-1) var(--ease-out),
+      color var(--dur-1) var(--ease-out);
+  }
+  .seq-add-btn.ep-seq-add:hover {
+    border-color: var(--border-2);
+    background: var(--surface-1);
+    color: var(--text-1);
+  }
+
+  .ep-tl-tools {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 1px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  .ep-tl-tools::-webkit-scrollbar {
+    display: none;
+  }
+  .ep-tl-tools .icon-btn {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-xs);
+  }
+  .ep-tl-tools .tl-sep {
+    flex: none;
+    width: 1px;
+    height: 16px;
+    margin: 0 5px;
+    background: var(--border-1);
+  }
+  .ep-tl-tools .tool-switch {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    margin-right: 2px;
+    padding: 2px;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-sm);
+    background: var(--surface-inset);
+  }
+  .ep-tl-tools .tool-switch button {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--text-3);
+    cursor: pointer;
+    transition:
+      background var(--dur-1) var(--ease-out),
+      color var(--dur-1) var(--ease-out);
+  }
+  .ep-tl-tools .tool-switch button:hover {
+    background: var(--surface-2);
+    color: var(--text-1);
+  }
+  .ep-tl-tools .tool-switch button.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent-line);
+  }
+  .ep-tl-tools .add-track-wrap.ep-add-track-wrap {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+  }
+
+  .ep-tl-zoom {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 100%;
+  }
+  .ep-tl-zoom .icon-btn {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-xs);
+  }
+  .ep-tl-zoom .tl-tool-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-right: 2px;
+    color: var(--text-3);
+    font-size: 9.5px;
+    white-space: nowrap;
+  }
+  .ep-tl-zoom .tl-duration {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    margin-right: 2px;
+    padding: 0 6px;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-xs);
+    background: var(--surface-inset);
+    color: var(--text-2);
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .ep-tl-zoom input[type='range'] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 84px;
+    height: 18px;
+    margin: 0 2px;
+    background: transparent;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .ep-tl-zoom input[type='range']::-webkit-slider-runnable-track {
+    height: 3px;
+    border-radius: 2px;
+    background: var(--surface-3);
+  }
+  .ep-tl-zoom input[type='range']::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 10px;
+    height: 10px;
+    margin-top: -3.5px;
+    border-radius: 50%;
+    border: 1px solid var(--surface-0);
+    background: var(--text-2);
+  }
+  .ep-tl-zoom input[type='range']:hover::-webkit-slider-thumb {
+    background: var(--accent);
+  }
+
+  .tl-view-switch.ep-tl-view-switch {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    height: 26px;
+    padding: 2px;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-sm);
+    background: var(--surface-inset);
+  }
+  .ep-tl-view-switch button {
+    height: 20px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--text-3);
+    font-family: var(--font-sans);
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background var(--dur-1) var(--ease-out),
+      color var(--dur-1) var(--ease-out);
+  }
+  .ep-tl-view-switch button:hover {
+    color: var(--text-1);
+  }
+  .ep-tl-view-switch button.active {
+    background: var(--surface-2);
+    color: var(--text-1);
+    box-shadow: inset 0 0 0 1px var(--border-2);
+  }
+
+  /* ---------- kanal ekle menüsü (portal) ---------- */
+  .add-track-menu.ep-add-track-menu {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 130;
+    width: 168px;
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    border: 1px solid var(--border-2);
+    border-radius: var(--radius-md);
+    background: var(--surface-1);
+    box-shadow: var(--shadow-2);
+    animation: epMenuIn var(--dur-1) var(--ease-out);
+  }
+  .add-track-menu.ep-add-track-menu button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--text-2);
+    font-family: var(--font-sans);
+    font-size: 11px;
+    font-weight: 450;
+    text-align: left;
+    cursor: pointer;
+  }
+  .add-track-menu.ep-add-track-menu button:hover {
+    background: var(--surface-2);
+    color: var(--text-1);
+  }
+  .add-track-menu.ep-add-track-menu button svg {
+    flex: none;
+    color: var(--text-3);
+  }
+  @keyframes epMenuIn {
+    from {
+      opacity: 0;
+      transform: translateY(-3px);
+    }
+  }
+
+  /* ---------- gövde: başlıklar + tuval ---------- */
+  .tl-body {
+    flex: 1 1 auto;
+    display: flex;
+    min-height: 0;
+    min-width: 0;
+    background: var(--surface-0);
+  }
+  .tl-headers {
+    flex: none;
+    width: 232px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--bg2);
+    border-right: 1px solid var(--border-2);
+    box-shadow: none;
+    z-index: 7;
+  }
+  .tl-corner {
+    position: relative;
+    flex: none;
+    height: 24px;
+    border-bottom: 1px solid var(--border-1);
+    background: var(--bg2);
+  }
+  .tl-corner::after {
+    content: 'KANALLAR';
+    position: absolute;
+    left: 10px;
+    bottom: 6px;
+    color: var(--text-3);
+    font-family: var(--font-sans);
+    font-size: 7.5px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    line-height: 1;
+  }
+  .tl-heads-viewport {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* ---------- kanal başlığı (36px, 2 satır) ---------- */
+  .track-head {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: 15px 19px;
+    align-content: center;
+    align-items: center;
+    column-gap: 5px;
+    row-gap: 1px;
+    height: 36px;
+    padding: 0 4px 0 8px;
+    border-bottom: 1px solid var(--border-1);
+    background: transparent;
+    transition: background var(--dur-1) var(--ease-out);
+  }
+  .track-head:hover {
+    background: var(--hover);
+  }
+  .track-dot {
+    grid-column: 1;
+    grid-row: 1;
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--text-3);
+  }
+  .track-dot.video {
+    background: #8596ab;
+  }
+  .track-dot.text {
+    background: #b09a79;
+  }
+  .track-dot.audio {
+    background: #7aa391;
+  }
+  .track-name,
+  .track-head.video .track-name,
+  .track-head.text .track-name,
+  .track-head.audio .track-name {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+    min-width: 0;
+    color: var(--text-1);
+    font-family: var(--font-sans);
+    font-size: 10.5px;
+    font-weight: 500;
+    line-height: 1.2;
+    opacity: 0.92;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .track-more-btn {
+    grid-column: 3;
+    grid-row: 1;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--text-3);
+    cursor: pointer;
+    transition:
+      background var(--dur-1) var(--ease-out),
+      color var(--dur-1) var(--ease-out);
+  }
+  .track-more-btn:hover,
+  .track-more-btn.on {
+    background: var(--surface-2);
+    color: var(--text-1);
+  }
+  .track-more-btn.has-state {
+    color: var(--accent);
+  }
+  .track-audio {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    width: 100%;
+    min-width: 0;
+  }
+  .track-btn {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-xs);
+    background: var(--surface-inset);
+    color: var(--text-2);
+    font-family: var(--font-sans);
+    font-size: 8.5px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    transition:
+      background var(--dur-1) var(--ease-out),
+      border-color var(--dur-1) var(--ease-out),
+      color var(--dur-1) var(--ease-out);
+  }
+  .track-btn:hover {
+    border-color: var(--border-2);
+    background: var(--surface-2);
+    color: var(--text-1);
+  }
+  .track-btn.on {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .track-btn.on.warn {
+    border-color: color-mix(in srgb, var(--danger) 62%, transparent);
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+  .track-btn.on.accent {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .track-btn.on.ok {
+    border-color: color-mix(in srgb, var(--ok) 62%, transparent);
+    background: var(--ok-soft);
+    color: var(--ok);
+  }
+  .track-head .track-gain-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    flex: 1 1 48px;
+    width: auto;
+    min-width: 40px;
+    height: 20px;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .track-head .track-gain-slider::-webkit-slider-runnable-track {
+    height: 3px;
+    border-radius: 2px;
+    background: var(--surface-3);
+  }
+  .track-head .track-gain-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 10px;
+    height: 10px;
+    margin-top: -3.5px;
+    border-radius: 50%;
+    border: 1px solid var(--surface-0);
+    background: var(--text-2);
+    box-shadow: none;
+    cursor: grab;
+  }
+  .track-head .track-gain-slider::-webkit-slider-thumb:hover {
+    background: var(--accent);
+  }
+  .track-db {
+    flex: none;
+    min-width: 37px;
+    text-align: right;
+    color: var(--text-3);
+    font-family: var(--font-mono);
+    font-size: 8px;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }
+
+  .track-head.is-muted {
+    background: color-mix(in srgb, var(--danger-soft) 70%, transparent);
+  }
+  .track-head.is-muted .track-name {
+    color: var(--text-3);
+    text-decoration: line-through;
+    opacity: 1;
+  }
+  .track-head.is-solo {
+    background: var(--accent-soft);
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+  .track-head.is-solo .track-name {
+    color: var(--accent);
+  }
+  .track-head.is-ducking {
+    box-shadow: inset 2px 0 0 var(--ok);
+  }
+  .track-head.is-ducking.is-solo {
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+  .track-head.is-hidden .track-name {
+    opacity: 0.4;
+  }
+  .track-head.is-locked {
+    background-image: none;
+    background-color: var(--surface-inset);
+  }
+  .track-head.text {
+    grid-template-rows: 1fr;
+  }
+
+  /* ---------- kanal ⋯ menüsü (portal) ---------- */
+  .track-menu {
+    min-width: 178px;
+    padding: 4px;
+    gap: 1px;
+    border: 1px solid var(--border-2);
+    border-radius: var(--radius-md);
+    background: var(--surface-1);
+    box-shadow: var(--shadow-2);
+  }
+  .track-menu button {
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: var(--radius-xs);
+    color: var(--text-2);
+    font-family: var(--font-sans);
+    font-size: 11px;
+    font-weight: 450;
+  }
+  .track-menu button:hover {
+    background: var(--surface-2);
+    color: var(--text-1);
+  }
+  .track-menu button svg {
+    color: var(--text-3);
+  }
+  .track-menu button.danger {
+    color: var(--danger);
+  }
+  .track-menu button.danger svg {
+    color: var(--danger);
+  }
+  .track-menu button.danger:hover {
+    background: var(--danger-soft);
+  }
+  .track-menu-sep {
+    height: 1px;
+    margin: 3px 4px;
+    background: var(--border-1);
+  }
+
+  /* ---------- tuval + cetvel ---------- */
+  .tl-scroll {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    position: relative;
+    overscroll-behavior: contain;
+    background: var(--surface-0);
+  }
+  .tl-content {
+    position: relative;
+    min-width: 100%;
+    min-height: 100%;
+  }
+  .tl-ruler {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    height: 24px;
+    background: var(--bg2);
+    border-bottom: 1px solid var(--border-1);
+    cursor: ew-resize;
+  }
+  .tl-ruler::after {
+    content: none;
+    display: none;
+    background: none;
+  }
+  .tick {
+    display: flex;
+    align-items: center;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    padding-left: 4px;
+    border-left: 1px solid var(--border-1);
+    color: var(--text-3);
+    font-family: var(--font-mono);
+    font-size: 8px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    pointer-events: none;
+  }
+  .tick::after {
+    content: '';
+    position: absolute;
+    left: -1px;
+    bottom: 0;
+    width: 1px;
+    height: 4px;
+    background: var(--border-2);
+  }
+  .tl-inout-range {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 1;
+    background: var(--accent-soft);
+    border-left: 2px solid var(--accent);
+    border-right: 2px solid var(--accent);
+    pointer-events: none;
+  }
+  .tl-marker {
+    position: absolute;
+    top: 2px;
+    z-index: 3;
+    width: 8px;
+    height: 11px;
+    padding: 0;
+    border: 0;
+    background: var(--marker-color, var(--accent));
+    clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%);
+    transform: translateX(-50%);
+    cursor: pointer;
+  }
+  .tl-marker:hover {
+    filter: brightness(1.15);
+  }
+
+  /* ---------- şeritler (düz zemin, 1px ayırıcı) ---------- */
+  .tl-lanes {
+    position: relative;
+  }
+  .lane,
+  .lane.video,
+  .lane.text,
+  .lane.audio {
+    position: relative;
+    background: var(--lane);
+    border-bottom: 1px solid var(--border-1);
+  }
+  .lane.audio {
+    background: var(--lane-audio);
+  }
+  .lane.text {
+    background: var(--lane-text);
+  }
+  .lane.locked {
+    background-image: none;
+    background-color: color-mix(in srgb, var(--lane) 84%, var(--surface-3));
+  }
+  .lane.locked .clip {
+    opacity: 0.72;
+  }
+  .tl-lanes .lane.drop-target {
+    background: color-mix(in srgb, var(--accent-soft) 55%, var(--lane));
+    box-shadow:
+      inset 0 0 0 1px var(--accent-line),
+      inset 2px 0 0 var(--accent);
+  }
+  .tl-lanes .lane.drop-target::after {
+    content: '';
+    position: absolute;
+    inset: 3px 4px;
+    border: 1px dashed var(--accent-line);
+    border-radius: 3px;
+    pointer-events: none;
+  }
+
+  /* ---------- oynatma kafası ---------- */
+  .playhead {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 20;
+    width: 1.5px;
+    background: var(--accent);
+    pointer-events: none;
+    will-change: transform;
+  }
+  .playhead-head {
+    position: absolute;
+    top: 0;
+    left: -4px;
+    width: 9.5px;
+    height: 8px;
+    background: var(--accent);
+    border-radius: 1px 1px 2px 2px;
+    clip-path: polygon(0 0, 100% 0, 100% 52%, 50% 100%, 0 52%);
+  }
+  .playhead-time {
+    position: absolute;
+    top: 2px;
+    left: 6px;
+    padding: 1px 4px;
+    border: 1px solid var(--border-1);
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--surface-0) 86%, transparent);
+    color: var(--accent);
+    font-family: var(--font-mono);
+    font-size: 8px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.25;
+    white-space: nowrap;
+  }
+
+  /* ---------- klipler: düz düşük doygunluk tonu, 4px radius ---------- */
+  .clip,
+  .clip.video,
+  .clip.image,
+  .clip.audio,
+  .clip.text {
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    border-radius: 4px;
+    border: 1px solid var(--clip-video-line);
+    background: var(--clip-video);
+    cursor: grab;
+    overflow: hidden;
+    box-shadow: none;
+    will-change: left, width;
+  }
+  .clip.image {
+    background: var(--clip-image);
+    border-color: var(--clip-image-line);
+  }
+  .clip.audio {
+    background: var(--clip-audio);
+    border-color: var(--clip-audio-line);
+  }
+  .clip.text {
+    background: var(--clip-text);
+    border-color: var(--clip-text-line);
+  }
+  .clip:hover {
+    border-color: color-mix(in srgb, var(--text-3) 62%, transparent);
+  }
+  .clip.selected {
+    z-index: 6;
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+  .clip::before,
+  .clip.video::before,
+  .clip.image::before,
+  .clip.audio::before,
+  .clip.text::before,
+  .clip.selected::before {
+    content: none;
+    display: none;
+    background: none;
+  }
+  .clip-thumb {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background-size: auto 100%;
+    background-repeat: repeat-x;
+    opacity: 0.46;
+    filter: saturate(0.78);
+    pointer-events: none;
+  }
+  .clip-filmstrip {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: flex;
+    overflow: hidden;
+    opacity: 0.6;
+    filter: saturate(0.82);
+    pointer-events: none;
+  }
+  .clip-filmstrip > span {
+    flex: 1;
+    min-width: 0;
+    background-size: cover;
+    background-position: center;
+    border-right: 1px solid rgba(0, 0, 0, 0.24);
+  }
+  .clip-waveform {
+    position: absolute;
+    inset: 6px 4px 5px;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 0;
+    overflow: hidden;
+    opacity: 0.88;
+    pointer-events: none;
+  }
+  .clip-waveform span {
+    flex: 1;
+    min-width: 1px;
+    max-width: 3px;
+    margin-right: 1px;
+    border-radius: 1px;
+    background: rgba(143, 192, 170, 0.62);
+  }
+  .clip-wave {
+    position: absolute;
+    inset: 6px 4px 5px;
+    z-index: 1;
+    border-radius: 2px;
+    opacity: 0.55;
+    background-image: repeating-linear-gradient(
+      90deg,
+      rgba(143, 192, 170, 0.55) 0px,
+      rgba(143, 192, 170, 0.55) 1px,
+      transparent 1px,
+      transparent 4px
+    );
+    pointer-events: none;
+  }
+  .clip-label {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+    padding: 4px 8px 3px;
+    color: rgba(247, 245, 241, 0.94);
+    font-family: var(--font-sans);
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 1.25;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.62);
+    white-space: nowrap;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .clip-label svg {
+    flex: none;
+    opacity: 0.66;
+  }
+  .clip-label span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .clip:has(.clip-audio-badge) .clip-label {
+    padding-right: 42px;
+  }
+  .clip-dur {
+    position: absolute;
+    right: 6px;
+    bottom: 3px;
+    z-index: 2;
+    color: rgba(247, 245, 241, 0.58);
+    font-family: var(--font-mono);
+    font-size: 8px;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+  .clip-badge {
+    position: absolute;
+    left: 5px;
+    bottom: 3px;
+    z-index: 2;
+    padding: 1px 4px;
+    border: 1px solid var(--border-1);
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--surface-0) 66%, transparent);
+    color: var(--accent);
+    font-family: var(--font-mono);
+    font-size: 7.5px;
+    font-weight: 500;
+    line-height: 1.2;
+    pointer-events: none;
+  }
+  .clip-badge.speed {
+    left: auto;
+    right: 6px;
+    bottom: 14px;
+    color: var(--ok);
+  }
+  /* ikincil bilgiler yalnız hover/seçimde */
+  .clip .clip-dur,
+  .clip .clip-badge {
+    opacity: 0;
+    transition: opacity var(--dur-1) var(--ease-out);
+  }
+  .clip:hover .clip-dur,
+  .clip:hover .clip-badge,
+  .clip.selected .clip-dur,
+  .clip.selected .clip-badge {
+    opacity: 1;
+  }
+  .clip-audio-badge {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 14px;
+    padding: 0 4px;
+    border: 1px solid var(--border-2);
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--surface-0) 82%, transparent);
+    color: var(--text-1);
+    font-family: var(--font-mono);
+    font-size: 7.5px;
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+  .clip-audio-badge.muted {
+    border-color: color-mix(in srgb, var(--danger) 62%, transparent);
+    background: color-mix(in srgb, var(--surface-0) 72%, var(--danger-soft));
+    color: var(--danger);
+  }
+  .clip-group-dot {
+    z-index: 4;
+  }
+
+  /* geçiş göstergeleri */
+  .clip-transition {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 3;
+    width: 12px;
+    pointer-events: none;
+  }
+  .clip-transition.in {
+    left: 0;
+    background: linear-gradient(90deg, rgba(255, 255, 255, 0.24), transparent);
+  }
+  .clip-transition.out {
+    right: 0;
+    background: linear-gradient(270deg, rgba(255, 255, 255, 0.24), transparent);
+  }
+
+  /* trim + fade tutamaçları: ince ve net */
+  .trim-handle {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 5;
+    width: 8px;
+    cursor: ew-resize;
+    touch-action: none;
+  }
+  .trim-handle.left {
+    left: 0;
+  }
+  .trim-handle.right {
+    right: 0;
+  }
+  .trim-handle::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 3px;
+    width: 2px;
+    height: 12px;
+    transform: translateY(-50%);
+    border-radius: 1px;
+    background: color-mix(in srgb, var(--text-1) 36%, transparent);
+    opacity: 0;
+    transition:
+      opacity var(--dur-1) var(--ease-out),
+      background var(--dur-1) var(--ease-out);
+  }
+  .clip:hover .trim-handle::after,
+  .clip.selected .trim-handle::after {
+    opacity: 1;
+  }
+  .trim-handle:hover {
+    background: var(--accent-soft);
+  }
+  .trim-handle:hover::after {
+    background: var(--text-1);
+  }
+
+  .clip-fade {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 3;
+    cursor: ew-resize;
+    opacity: 0.62;
+    pointer-events: auto;
+    touch-action: none;
+    transition:
+      opacity var(--dur-1) var(--ease-out),
+      background var(--dur-1) var(--ease-out);
+  }
+  .clip-fade.in {
+    left: 0;
+    background: linear-gradient(to bottom right, color-mix(in srgb, var(--stage) 88%, transparent), transparent 62%);
+  }
+  .clip-fade.out {
+    right: 0;
+    background: linear-gradient(to bottom left, color-mix(in srgb, var(--stage) 88%, transparent), transparent 62%);
+  }
+  /* sıfır fade: kenar kırpma bölgesinin hemen içinde 12px'lik ince tutamaç */
+  .clip-fade:not(.has-fade) {
+    top: 3px;
+    bottom: auto;
+    width: 12px;
+    height: 14px;
+    border-radius: 3px;
+    background: none;
+    opacity: 0;
+  }
+  .clip-fade.in:not(.has-fade) {
+    left: 9px;
+  }
+  .clip-fade.out:not(.has-fade) {
+    right: 9px;
+  }
+  .clip-fade:not(.has-fade)::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 2px;
+    height: 8px;
+    transform: translate(-50%, -50%);
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--text-1) 58%, transparent);
+  }
+  .clip:hover .clip-fade:not(.has-fade),
+  .clip.selected .clip-fade:not(.has-fade),
+  .clip-fade:focus-visible {
+    opacity: 0.82;
+  }
+  .clip-fade:hover,
+  .clip-fade:focus-visible {
+    opacity: 1;
+  }
+  .clip-fade.in:not(.has-fade):hover,
+  .clip-fade.out:not(.has-fade):hover {
+    background: var(--accent-soft);
+  }
+  .clip-fade:focus-visible {
+    outline: 1.5px solid var(--accent);
+    outline-offset: -1.5px;
+  }
+
+  /* marquee + snap göstergeleri */
+  .marquee {
+    position: absolute;
+    z-index: 15;
+    border: 1px solid var(--accent);
+    border-radius: 2px;
+    background: var(--accent-soft);
+    pointer-events: none;
+  }
+  .snap-line {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 14;
+    width: 1px;
+    background: var(--accent);
+    opacity: 0.85;
+    pointer-events: none;
+  }
+  .snap-line::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: -3px;
+    border-left: 3.5px solid transparent;
+    border-right: 3.5px solid transparent;
+    border-top: 5px solid var(--accent);
+  }
+
+  /* kip imleçleri (legacy katmanındaki özel kuralları koru) */
+  .timeline.razor-mode .lane,
+  .timeline.razor-mode .clip,
+  .timeline.razor-mode .trim-handle {
+    cursor: crosshair;
+  }
+  .slip-mode .clip.video,
+  .slip-mode .clip.audio {
+    cursor: ew-resize;
+  }
+
+  /* ---------- klipler: bağlam menüsü ---------- */
+  .clip-menu {
+    position: fixed;
+    z-index: 130;
+    min-width: 184px;
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    border: 1px solid var(--border-2);
+    border-radius: var(--radius-md);
+    background: var(--surface-1);
+    box-shadow: var(--shadow-2);
+    animation: epMenuIn var(--dur-1) var(--ease-out);
+  }
+  .clip-menu button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--text-2);
+    font-family: var(--font-sans);
+    font-size: 11px;
+    font-weight: 450;
+    text-align: left;
+    cursor: pointer;
+  }
+  .clip-menu button:hover {
+    background: var(--surface-2);
+    color: var(--text-1);
+  }
+  .clip-menu button svg {
+    color: var(--text-3);
+  }
+  .clip-menu button.danger {
+    color: var(--danger);
+  }
+  .clip-menu button.danger svg {
+    color: var(--danger);
+  }
+  .clip-menu button.danger:hover {
+    background: var(--danger-soft);
+  }
+  .clip-menu-sep {
+    height: 1px;
+    margin: 3px 4px;
+    background: var(--border-1);
+  }
+
+  /* ---------- duyarlı: dar genişlikte araçlar yatay kaydırılır, zoom sabit ---------- */
+  @media (max-width: 1320px) {
+    .ep-tl-zoom .tl-tool-hint {
+      display: none;
+    }
+    .ep-tl-zoom input[type='range'] {
+      width: 68px;
+    }
+  }
+  @media (max-width: 1279px) {
+    .ep-tl-toolbar .seq-tabs.ep-seq-tabs {
+      max-width: 24%;
+    }
+    .seq-add-btn.ep-seq-add {
+      width: 28px;
+      height: 28px;
+      padding: 0;
+    }
+    .ep-seq-add-label {
+      display: none;
+    }
+    .ep-tl-zoom input[type='range'] {
+      width: 58px;
+    }
+    .ep-tl-view-switch button {
+      padding: 0 6px;
+      font-size: 9.5px;
+    }
+  }
+  @media (max-width: 1160px) {
+    .tl-toolbar.ep-tl-toolbar {
+      gap: 4px;
+      padding-right: 6px;
+    }
+    .ep-tl-tools .tl-sep {
+      margin: 0 3px;
+    }
+    .ep-tl-view-switch button {
+      padding: 0 5px;
+      font-size: 9px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ep-tl-toolbar *,
+    .clip,
+    .clip * {
+      transition: none !important;
+    }
+  }
+}

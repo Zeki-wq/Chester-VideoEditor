@@ -530,8 +530,27 @@ export function Timeline() {
   const snap = useEditor((s) => s.snap)
   const tool = useEditor((s) => s.tool)
   const [addOpen, setAddOpen] = useState(false)
+  const [addMenuPos, setAddMenuPos] = useState<{ left: number; top: number } | null>(null)
+  useEffect(() => {
+    if (!addOpen) return
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as Element | null
+      if (target?.closest?.('.ep-add-track-menu, .ep-add-track-wrap')) return
+      setAddOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAddOpen(false)
+    }
+    window.addEventListener('pointerdown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [addOpen])
   const [marquee, setMarquee] = useState<{ left: number; top: number; width: number; height: number } | null>(null)
   const [snapLine, setSnapLine] = useState<number | null>(null)
+  const [dropLaneId, setDropLaneId] = useState<string | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; clipId: string } | null>(null)
   const [editingSeqId, setEditingSeqId] = useState<string | null>(null)
   const [editingSeqName, setEditingSeqName] = useState('')
@@ -1097,6 +1116,7 @@ export function Timeline() {
   }
 
   const onDropLane = (e: React.DragEvent, track: Track) => {
+    setDropLaneId(null)
     const assetId = e.dataTransfer.getData('application/x-kurgu-asset')
     // Dosya bırakıldıysa üstteki genel içe aktarma katmanına bırak.
     if (!assetId) return
@@ -1147,8 +1167,8 @@ export function Timeline() {
         onPointerDown={startTimelineResize}
         onDoubleClick={resetTimelineHeight}
       />
-      <div className="seq-bar">
-        <div className="seq-tabs">
+      <div className="tl-toolbar ep-tl-toolbar">
+        <div className="seq-tabs ep-seq-tabs">
           {sequences.map((seq) => {
             const active = seq.id === activeSeqId
             const editing = editingSeqId === seq.id
@@ -1215,57 +1235,21 @@ export function Timeline() {
             )
           })}
         </div>
-        <div className="seq-bar-right">
-          <button
-            type="button"
-            className="seq-add-btn"
-            onClick={() => useEditor.getState().addSequence()}
-            title="Yeni sekans oluştur"
-          >
-            <Plus size={12} /> Yeni Sekans
-          </button>
-          <div className="tl-view-switch" role="tablist" aria-label="Zaman çizelgesi görünümü">
-            <button
-              ref={(el) => {
-                viewSwitchRefs.current[0] = el
-              }}
-              type="button"
-              role="tab"
-              aria-selected={!mixerOpen}
-              tabIndex={!mixerOpen ? 0 : -1}
-              className={!mixerOpen ? 'active' : ''}
-              onKeyDown={(e) => onViewSwitchKey(e, 0)}
-              onClick={() => {
-                if (mixerOpen) setDrawer(null)
-              }}
-              title="Zaman Çizelgesi (Shift+6 ile Mikser)"
-            >
-              Zaman Çizelgesi
-            </button>
-            <button
-              ref={(el) => {
-                viewSwitchRefs.current[1] = el
-              }}
-              type="button"
-              role="tab"
-              aria-selected={mixerOpen}
-              tabIndex={mixerOpen ? 0 : -1}
-              className={mixerOpen ? 'active' : ''}
-              onKeyDown={(e) => onViewSwitchKey(e, 1)}
-              onClick={() => {
-                if (!mixerOpen) setDrawer('mixer')
-              }}
-              title="Ses Mikseri (Shift+6)"
-            >
-              Mikser
-            </button>
-          </div>
-        </div>
-      </div>
-      {!mixerOpen ? (
-      <div className="tl-toolbar">
-        <div className="tl-tools">
-          <div className="tool-switch">
+        <button
+          type="button"
+          className="seq-add-btn ep-seq-add"
+          onClick={() => useEditor.getState().addSequence()}
+          title="Yeni sekans oluştur"
+          aria-label="Yeni sekans oluştur"
+        >
+          <Plus size={14} />
+          <span className="ep-seq-add-label">Yeni Sekans</span>
+        </button>
+        {!mixerOpen ? (
+          <>
+            <span className="ep-tl-bar-sep" aria-hidden />
+            <div className="tl-tools ep-tl-tools">
+              <div className="tool-switch">
             <button
               type="button"
               className={tool === 'select' ? 'active' : ''}
@@ -1429,46 +1413,66 @@ export function Timeline() {
             <Layers size={14} />
           </IconButton>
           <span className="tl-sep" />
-          <div className="add-track-wrap">
+          <div className="add-track-wrap ep-add-track-wrap">
             <IconButton
               label="Kanal ekle"
               title="Kanal ekle"
               active={addOpen}
-              onClick={() => setAddOpen((v) => !v)}
+              ariaExpanded={addOpen}
+              ariaHasPopup="menu"
+              onClick={(e) => {
+                if (addOpen) {
+                  setAddOpen(false)
+                  return
+                }
+                const r = e.currentTarget.getBoundingClientRect()
+                const menuW = 168
+                setAddMenuPos({
+                  left: Math.max(8, Math.min(r.left, window.innerWidth - menuW - 8)),
+                  top: Math.round(r.bottom + 6),
+                })
+                setAddOpen(true)
+              }}
             >
               <Layers size={15} />
             </IconButton>
-            {addOpen ? (
-              <div className="add-track-menu">
-                <button
-                  type="button"
-                  onClick={() => {
-                    useEditor.getState().addTrack('video')
-                    setAddOpen(false)
-                  }}
-                >
-                  <Film size={13} /> Video kanalı
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    useEditor.getState().addTrack('text')
-                    setAddOpen(false)
-                  }}
-                >
-                  <Type size={13} /> Yazı kanalı
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    useEditor.getState().addTrack('audio')
-                    setAddOpen(false)
-                  }}
-                >
-                  <Music size={13} /> Ses kanalı
-                </button>
-              </div>
-            ) : null}
+            {addOpen && addMenuPos
+              ? createPortal(
+                  <div className="add-track-menu ep-add-track-menu" role="menu" style={{ left: addMenuPos.left, top: addMenuPos.top }}>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        useEditor.getState().addTrack('video')
+                        setAddOpen(false)
+                      }}
+                    >
+                      <Film size={14} /> Video kanalı
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        useEditor.getState().addTrack('text')
+                        setAddOpen(false)
+                      }}
+                    >
+                      <Type size={14} /> Yazı kanalı
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        useEditor.getState().addTrack('audio')
+                        setAddOpen(false)
+                      }}
+                    >
+                      <Music size={14} /> Ses kanalı
+                    </button>
+                  </div>,
+                  document.body,
+                )
+              : null}
           </div>
           <IconButton
             label="Yapışmayı aç/kapat"
@@ -1478,54 +1482,94 @@ export function Timeline() {
           >
             <Magnet size={15} />
           </IconButton>
-        </div>
-
-        <div className="tl-zoom">
-          <span className="tl-tool-hint">
-            {tool === 'razor' ? (
-              <>
-                <Crosshair size={12} /> Jilet: klip üzerine tıkla
-              </>
-            ) : tool === 'ripple' ? (
-              <>
-                <ArrowLeftRight size={12} /> Ripple: kenardan kırp (otomatik kaydır)
-              </>
-            ) : tool === 'slip' ? (
-              <>
-                <MoveHorizontal size={12} /> Slip: klibin iç karelerini kaydır
-              </>
-            ) : tool === 'stretch' ? (
-              <>
-                <Gauge size={12} /> Rate Stretch: sağ kenardan hızı ayarla
-              </>
-            ) : (
-              <>
-                <MousePointer2 size={12} /> Seçim
-              </>
-            )}
-          </span>
-          <span className="tl-duration">{formatTime(duration)}</span>
-          <IconButton label="Uzaklaştır" onClick={() => useEditor.getState().setZoom(zoom * 0.8)}>
-            <ZoomOut size={15} />
-          </IconButton>
-          <input
-            type="range"
-            min={2}
-            max={600}
-            step={1}
-            value={Math.min(600, zoom)}
-            onChange={(e) => useEditor.getState().setZoom(parseFloat(e.target.value))}
-            aria-label="Zaman çizelgesi yakınlaştırma"
-          />
-          <IconButton label="Yakınlaştır" onClick={() => useEditor.getState().setZoom(zoom * 1.25)}>
-            <ZoomIn size={15} />
-          </IconButton>
-          <IconButton label="Sığdır" onClick={fitZoom}>
-            <Maximize size={15} />
-          </IconButton>
+            </div>
+            <span className="ep-tl-bar-sep" aria-hidden />
+            <div className="tl-zoom ep-tl-zoom">
+              <span className="tl-tool-hint">
+                {tool === 'razor' ? (
+                  <>
+                    <Crosshair size={12} /> Jilet: klip üzerine tıkla
+                  </>
+                ) : tool === 'ripple' ? (
+                  <>
+                    <ArrowLeftRight size={12} /> Ripple: kenardan kırp (otomatik kaydır)
+                  </>
+                ) : tool === 'slip' ? (
+                  <>
+                    <MoveHorizontal size={12} /> Slip: klibin iç karelerini kaydır
+                  </>
+                ) : tool === 'stretch' ? (
+                  <>
+                    <Gauge size={12} /> Rate Stretch: sağ kenardan hızı ayarla
+                  </>
+                ) : (
+                  <>
+                    <MousePointer2 size={12} /> Seçim
+                  </>
+                )}
+              </span>
+              <span className="tl-duration" title="Toplam süre">
+                {formatTime(duration)}
+              </span>
+              <IconButton label="Uzaklaştır" title="Uzaklaştır (-)" onClick={() => useEditor.getState().setZoom(zoom * 0.8)}>
+                <ZoomOut size={15} />
+              </IconButton>
+              <input
+                type="range"
+                min={2}
+                max={600}
+                step={1}
+                value={Math.min(600, zoom)}
+                onChange={(e) => useEditor.getState().setZoom(parseFloat(e.target.value))}
+                aria-label="Zaman çizelgesi yakınlaştırma"
+              />
+              <IconButton label="Yakınlaştır" title="Yakınlaştır (+)" onClick={() => useEditor.getState().setZoom(zoom * 1.25)}>
+                <ZoomIn size={15} />
+              </IconButton>
+              <IconButton label="Sığdır" title="Sığdır — zaman çizelgesine sığdır" onClick={fitZoom}>
+                <Maximize size={15} />
+              </IconButton>
+            </div>
+          </>
+        ) : null}
+        <span className="ep-tl-bar-sep" aria-hidden />
+        <div className="tl-view-switch ep-tl-view-switch" role="tablist" aria-label="Zaman çizelgesi görünümü">
+          <button
+            ref={(el) => {
+              viewSwitchRefs.current[0] = el
+            }}
+            type="button"
+            role="tab"
+            aria-selected={!mixerOpen}
+            tabIndex={!mixerOpen ? 0 : -1}
+            className={!mixerOpen ? 'active' : ''}
+            onKeyDown={(e) => onViewSwitchKey(e, 0)}
+            onClick={() => {
+              if (mixerOpen) setDrawer(null)
+            }}
+            title="Zaman Çizelgesi (Shift+6 ile Mikser)"
+          >
+            Zaman Çizelgesi
+          </button>
+          <button
+            ref={(el) => {
+              viewSwitchRefs.current[1] = el
+            }}
+            type="button"
+            role="tab"
+            aria-selected={mixerOpen}
+            tabIndex={mixerOpen ? 0 : -1}
+            className={mixerOpen ? 'active' : ''}
+            onKeyDown={(e) => onViewSwitchKey(e, 1)}
+            onClick={() => {
+              if (!mixerOpen) setDrawer('mixer')
+            }}
+            title="Ses Mikseri (Shift+6)"
+          >
+            Mikser
+          </button>
         </div>
       </div>
-      ) : null}
 
       {mixerOpen ? (
         <div className="mixer-view" role="tabpanel" aria-label="Ses Mikseri">
@@ -1609,7 +1653,9 @@ export function Timeline() {
                 <div
                   key={track.id}
                   data-lane={track.id}
-                  className={`lane ${track.type} ${track.locked ? 'locked' : ''}`}
+                  className={`lane ${track.type} ${track.locked ? 'locked' : ''} ${
+                    dropLaneId === track.id && !track.locked ? 'drop-target' : ''
+                  }`}
                   style={{ height: ROW_H }}
                   onPointerDown={(e) => onLanePointerDown(e, track)}
                   onContextMenu={(e) => e.preventDefault()}
@@ -1617,6 +1663,12 @@ export function Timeline() {
                     if (e.dataTransfer.types.includes('application/x-kurgu-asset')) {
                       e.preventDefault()
                       e.dataTransfer.dropEffect = 'copy'
+                      if (dropLaneId !== track.id) setDropLaneId(track.id)
+                    }
+                  }}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                      setDropLaneId((prev) => (prev === track.id ? null : prev))
                     }
                   }}
                   onDrop={(e) => onDropLane(e, track)}

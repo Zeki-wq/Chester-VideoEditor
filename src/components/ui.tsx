@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { CollapsibleSection, Switch, cx } from './primitives'
 
 export * from './primitives'
@@ -23,7 +23,7 @@ export function IconButton({
 }: {
   children: ReactNode
   label?: string
-  onClick?: () => void
+  onClick?: (e: ReactMouseEvent<HTMLButtonElement>) => void
   active?: boolean
   danger?: boolean
   disabled?: boolean
@@ -32,7 +32,7 @@ export function IconButton({
   size?: 'sm' | 'md' | 'lg'
   ariaPressed?: boolean
   ariaExpanded?: boolean
-  ariaHasPopup?: boolean
+  ariaHasPopup?: boolean | 'menu' | 'listbox' | 'tree' | 'grid' | 'dialog'
 }) {
   const cls = cx(
     'icon-btn',

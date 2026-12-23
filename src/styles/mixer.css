@@ -1,0 +1,405 @@
+/* ==================================================================
+   Chester 3.4 "Studio Grade" — ses mikseri (Faz 4)
+   Yeni token dili, gerçek dB skalası, dikey fader, master VU.
+   @layer layout — legacy + primitives sonrası.
+   ================================================================== */
+
+@layer layout {
+  .mixer-view {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    padding: 0;
+    background: var(--surface-0);
+  }
+  .mixer {
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    gap: 10px;
+    width: max-content;
+    min-width: 100%;
+    height: 100%;
+    min-height: 150px;
+    padding: 10px 12px 12px;
+    box-sizing: border-box;
+  }
+  .mixer-bank {
+    flex: 1 0 auto;
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+    min-height: 0;
+  }
+  .mixer-strip {
+    flex: none;
+    width: 96px;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 6px 7px;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-md);
+    background: var(--surface-1);
+    transition:
+      border-color var(--dur-1) var(--ease-out),
+      opacity var(--dur-1) var(--ease-out);
+  }
+  .mixer-strip:hover {
+    border-color: var(--border-2);
+  }
+  .mixer-strip.muted {
+    opacity: 0.58;
+  }
+  .mixer-strip.solo {
+    border-color: var(--accent-line);
+    box-shadow: inset 0 1px 0 var(--accent-line);
+  }
+  .mixer-strip-head {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    width: 100%;
+    min-width: 0;
+    height: 15px;
+    padding: 0 2px;
+  }
+  .mixer-type-dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--text-3);
+  }
+  .mixer-type-dot.video {
+    background: #8596ab;
+  }
+  .mixer-type-dot.audio {
+    background: #7aa391;
+  }
+  .mixer-type-dot.master {
+    background: var(--accent);
+  }
+  .mixer-name {
+    flex: 1;
+    min-width: 0;
+    max-width: 100%;
+    color: var(--text-1);
+    font-family: var(--font-sans);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.2;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* dikey fader + dB skalası */
+  .mixer-fader-wrap {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 48px;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 6px 0;
+    background-image: none;
+  }
+  .mixer-fader-wrap::before {
+    content: '';
+    position: absolute;
+    top: 6px;
+    bottom: 6px;
+    left: 50%;
+    width: 4px;
+    transform: translateX(-50%);
+    border-radius: 2px;
+    background: var(--surface-3);
+    pointer-events: none;
+  }
+  .mixer-zero {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 44px;
+    height: 1px;
+    transform: translate(-50%, -50%);
+    background: var(--accent-line);
+    pointer-events: none;
+    z-index: 1;
+  }
+  input.mixer-fader {
+    position: relative;
+    z-index: 2;
+    -webkit-appearance: none;
+    appearance: none;
+    flex: 1 1 0;
+    writing-mode: vertical-lr;
+    direction: rtl;
+    width: 24px;
+    height: auto;
+    min-height: 40px;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    accent-color: var(--accent);
+    cursor: ns-resize;
+  }
+  input.mixer-fader::-webkit-slider-runnable-track {
+    width: 4px;
+    height: 100%;
+    border-radius: 2px;
+    background: transparent;
+  }
+  input.mixer-fader::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 18px;
+    margin-left: -5px;
+    border: 1px solid var(--surface-0);
+    border-radius: 3px;
+    background: var(--text-1);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+    cursor: ns-resize;
+    transition: background var(--dur-1) var(--ease-out);
+  }
+  input.mixer-fader:hover::-webkit-slider-thumb,
+  input.mixer-fader:focus-visible::-webkit-slider-thumb {
+    background: var(--accent);
+  }
+  input.mixer-fader:focus-visible {
+    outline: none;
+  }
+  input.mixer-fader:focus-visible::-webkit-slider-thumb {
+    box-shadow:
+      0 0 0 2px var(--accent-soft),
+      0 0 0 1px var(--accent);
+  }
+  .mixer-scale {
+    position: absolute;
+    top: 6px;
+    bottom: 6px;
+    right: 2px;
+    z-index: 1;
+    width: 20px;
+    pointer-events: none;
+  }
+  .mixer-scale span {
+    position: absolute;
+    right: 0;
+    transform: translateY(50%);
+    color: var(--text-3);
+    font-family: var(--font-mono);
+    font-size: 7px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }
+  .mixer-db {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 16px;
+    min-width: 56px;
+    padding: 0 5px;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-xs);
+    background: var(--surface-inset);
+    color: var(--text-2);
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* stereo pan */
+  .mixer-pan {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    width: 100%;
+  }
+  .mixer-pan input[type='range'] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 64px;
+    height: 16px;
+    margin: 0;
+    background: transparent;
+    accent-color: var(--accent);
+  }
+  .mixer-pan input[type='range']::-webkit-slider-runnable-track {
+    height: 3px;
+    border-radius: 2px;
+    background: var(--surface-3);
+  }
+  .mixer-pan input[type='range']::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 10px;
+    height: 10px;
+    margin-top: -3.5px;
+    border: 1px solid var(--surface-0);
+    border-radius: 50%;
+    background: var(--text-2);
+  }
+  .mixer-pan input[type='range']::-webkit-slider-thumb:hover {
+    background: var(--accent);
+  }
+  .mixer-pan span {
+    color: var(--text-3);
+    font-family: var(--font-mono);
+    font-size: 8px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+
+  /* M / S / D */
+  .mixer-btns {
+    display: flex;
+    gap: 3px;
+  }
+  .mixer-btns button {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-xs);
+    background: var(--surface-inset);
+    color: var(--text-2);
+    font-family: var(--font-sans);
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    transition:
+      background var(--dur-1) var(--ease-out),
+      border-color var(--dur-1) var(--ease-out),
+      color var(--dur-1) var(--ease-out);
+  }
+  .mixer-btns button:hover {
+    border-color: var(--border-2);
+    background: var(--surface-2);
+    color: var(--text-1);
+  }
+  .mixer-btns button.active.warn {
+    border-color: color-mix(in srgb, var(--danger) 62%, transparent);
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+  .mixer-btns button.active.accent {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .mixer-btns button.active.ok {
+    border-color: color-mix(in srgb, var(--ok) 62%, transparent);
+    background: var(--ok-soft);
+    color: var(--ok);
+  }
+
+  /* master şerit: sabit sağda, VU + fader */
+  .mixer-master {
+    position: sticky;
+    right: 0;
+    z-index: 3;
+    flex: none;
+    width: 120px;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 8px 7px;
+    border: 1px solid var(--border-2);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+    box-shadow: -10px 0 18px color-mix(in srgb, var(--surface-0) 72%, transparent);
+  }
+  .mixer-master.muted {
+    opacity: 0.72;
+  }
+  .mixer-master-body {
+    position: relative;
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 48px;
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+    padding: 0;
+  }
+  .mixer-vu {
+    position: absolute;
+    left: 4px;
+    top: 6px;
+    bottom: 6px;
+    z-index: 2;
+    width: 14px;
+    height: auto;
+    display: flex;
+    align-items: stretch;
+    gap: 3px;
+    pointer-events: none;
+  }
+  .mixer-vu-col {
+    flex: 1;
+    height: auto;
+    display: flex;
+    align-items: flex-end;
+    overflow: hidden;
+    border: 1px solid var(--border-1);
+    border-radius: 2px;
+    background: var(--surface-0);
+  }
+  .mixer-vu-fill {
+    width: 100%;
+    background: linear-gradient(to top, var(--ok) 0%, var(--ok) 48%, var(--accent) 82%, var(--danger) 100%);
+    transition: height 0.06s linear;
+  }
+  .mixer-master .mixer-fader-wrap {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 48px;
+    padding: 0 0 0 24px;
+    background-image: none;
+  }
+  .mixer-master .mixer-fader-wrap::before {
+    top: 2px;
+    bottom: 2px;
+    left: calc(50% + 12px);
+  }
+  .mixer-master .mixer-zero {
+    left: calc(50% + 12px);
+    width: 40px;
+  }
+  .mixer-master .mixer-scale {
+    top: 2px;
+    bottom: 2px;
+    right: 1px;
+  }
+  .mixer-master .mixer-fader {
+    left: auto;
+    transform: none;
+  }
+  .mixer-master .mixer-db {
+    min-width: 60px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mixer-strip,
+    .mixer-btns button,
+    input.mixer-fader::-webkit-slider-thumb,
+    .mixer-vu-fill {
+      transition: none !important;
+    }
+  }
+}

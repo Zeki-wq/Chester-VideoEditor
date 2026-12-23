@@ -16,6 +16,27 @@ function formatPan(pan: number): string {
   return pan < 0 ? `L${pct}` : `R${pct}`
 }
 
+/** Fader 0..2 doğrusal kazanç ekseninde gerçek dB işaretleri (konum = gain / 2). */
+const DB_MARKS: Array<{ gain: number; label: string }> = [
+  { gain: 2, label: '+6' },
+  { gain: 1, label: '0' },
+  { gain: 0.5, label: '-6' },
+  { gain: 0.25, label: '-12' },
+  { gain: 0, label: '-∞' },
+]
+
+function DbScale({ className = '' }: { className?: string }) {
+  return (
+    <div className={`mixer-scale ${className}`} aria-hidden>
+      {DB_MARKS.map((m) => (
+        <span key={m.label} style={{ bottom: `${(m.gain / 2) * 100}%` }}>
+          {m.label}
+        </span>
+      ))}
+    </div>
+  )
+}
+
 export function AudioMixer() {
   const project = useEditor((s) => s.project)
   const setTrack = useEditor((s) => s.setTrack)
@@ -51,6 +72,7 @@ export function AudioMixer() {
               </div>
 
               <div className="mixer-fader-wrap">
+                <DbScale />
                 <input
                   type="range"
                   className="mixer-fader"
@@ -59,6 +81,7 @@ export function AudioMixer() {
                   step={0.02}
                   value={gain}
                   aria-label={`${t.name} kazancı`}
+                  aria-valuetext={gainToDb(gain)}
                   onChange={(e) => {
                     liveTrack.begin()
                     setTrack(t.id, { gain: Number(e.target.value) }, false)
@@ -81,6 +104,7 @@ export function AudioMixer() {
                   step={0.05}
                   value={pan}
                   aria-label={`${t.name} stereo denge`}
+                  aria-valuetext={formatPan(pan)}
                   onChange={(e) => {
                     liveTrack.begin()
                     setTrack(t.id, { pan: Number(e.target.value) }, false)
@@ -98,6 +122,7 @@ export function AudioMixer() {
                   type="button"
                   className={t.muted ? 'active warn' : ''}
                   aria-pressed={t.muted}
+                  aria-label={`${t.name} sessize al`}
                   onClick={() => setTrack(t.id, { muted: !t.muted })}
                   title={t.muted ? 'Sessize almayı kapat (Mute)' : 'Sessize al (Mute)'}
                 >
@@ -107,6 +132,7 @@ export function AudioMixer() {
                   type="button"
                   className={t.solo ? 'active accent' : ''}
                   aria-pressed={t.solo}
+                  aria-label={`${t.name} yalnız çal`}
                   onClick={() => setTrack(t.id, { solo: !t.solo })}
                   title="Yalnız çal (Solo)"
                 >
@@ -117,6 +143,7 @@ export function AudioMixer() {
                     type="button"
                     className={t.ducking ? 'active ok' : ''}
                     aria-pressed={t.ducking}
+                    aria-label={`${t.name} otomatik kısma`}
                     onClick={() => setTrack(t.id, { ducking: !t.ducking })}
                     title="Auto-Duck (konuşmada müziği kıs)"
                   >
@@ -144,6 +171,7 @@ export function AudioMixer() {
             </div>
           </div>
           <div className="mixer-fader-wrap">
+            <DbScale className="is-master" />
             <input
               type="range"
               className="mixer-fader"
@@ -152,6 +180,7 @@ export function AudioMixer() {
               step={0.02}
               value={project.masterVolume}
               aria-label="Ana çıkış seviyesi"
+              aria-valuetext={gainToDb(project.masterVolume)}
               onChange={(e) => {
                 liveMaster.begin()
                 setProjectSettings({ masterVolume: Number(e.target.value) }, false)
@@ -172,10 +201,11 @@ export function AudioMixer() {
             type="button"
             className={masterMuted ? 'active warn' : ''}
             aria-pressed={masterMuted}
+            aria-label={masterMuted ? 'Ana çıkışı aç' : 'Ana çıkışı sessize al'}
             onClick={() => setProjectSettings({ masterVolume: masterMuted ? 1 : 0 })}
             title={masterMuted ? 'Ana çıkışı aç' : 'Ana çıkışı sessize al'}
           >
-            {masterMuted ? <VolumeX size={12} /> : <Volume2 size={12} />}
+            {masterMuted ? <VolumeX size={13} /> : <Volume2 size={13} />}
           </button>
         </div>
       </div>
