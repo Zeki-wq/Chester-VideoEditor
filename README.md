@@ -2,12 +2,14 @@
 
 CapCut benzeri, Windows için masaüstü video editörü. Tarayıcıda değil, gerçek bir masaüstü uygulaması olarak çalışır.
 
+[Changelog](CHANGELOG.md)
+
 ## Kurulum
 
 Hazır kurulum dosyası:
 
 ```
-release\Chester Setup 3.1.0.exe
+release\Chester Setup 3.4.0.exe
 ```
 
 Çalıştırıp kurulumu tamamlayın. Masaüstünde **Chester** kısayolu oluşur. GitHub Releases üzerinden indirildiğinde uygulama içi otomatik güncelleme de çalışır.
